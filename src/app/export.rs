@@ -23,12 +23,13 @@ fn keys_of(rows: &[Document]) -> Vec<String> {
 
 impl App {
     /// The rows a grid shows, decoded, and for the Shell the offset of the checked page in them.
-    fn shown_rows(&self, src: Src) -> Vec<Document> {
+    pub(super) fn shown_rows(&self, src: Src) -> Vec<Document> {
         let Some(t) = self.t() else { return Vec::new() };
         match src {
             Src::Query => t.sql.as_ref().and_then(|s| s.cur_set()).map(|x| x.rows.iter().map(db::Row::owned).collect()).unwrap_or_default(),
             Src::Shell => t.shell.docs.iter().map(db::Row::owned).collect(),
             Src::Content => t.docs.iter().map(db::Row::owned).collect(),
+            Src::Aggregate => t.agg_docs.iter().map(db::Row::owned).collect(),
         }
     }
 
@@ -36,6 +37,7 @@ impl App {
     pub(super) fn grid_src(&self) -> Src {
         match self.t().map(|t| (t.view, t.sql.is_some())) {
             Some((View::Shell, _)) => Src::Shell,
+            Some((View::Aggregate, _)) => Src::Aggregate,
             Some((View::Sql, true)) => Src::Query,
             _ => Src::Content,
         }
@@ -57,7 +59,7 @@ impl App {
 
     /// Columns, table name and key for writing `rows` of `src` as text. The table is `insert_table`'s, so Copy as and
     /// Export agree on it.
-    fn export_sheet(&self, src: Src, rows: &[Document]) -> (Vec<CopyCol>, String, Vec<String>) {
+    pub(super) fn export_sheet(&self, src: Src, rows: &[Document]) -> (Vec<CopyCol>, String, Vec<String>) {
         let Some(t) = self.t() else { return Default::default() };
         let table = self.insert_table(src);
         match src {
@@ -66,7 +68,7 @@ impl App {
                 let cols = set.map(|s| s.cols.iter().map(|c| CopyCol { name: c.name.clone(), src: c.src.clone(), numeric: is_numeric(c.kind) }).collect()).unwrap_or_default();
                 (cols, table, Vec::new())
             }
-            Src::Shell => (keys_of(rows).into_iter().map(|n| CopyCol { numeric: infer_numeric(rows, &n), src: n.clone(), name: n }).collect(), table, Vec::new()),
+            Src::Shell | Src::Aggregate => (keys_of(rows).into_iter().map(|n| CopyCol { numeric: infer_numeric(rows, &n), src: n.clone(), name: n }).collect(), table, Vec::new()),
             Src::Content => (self.copy_cols(rows), table, t.sql.as_ref().map(|s| s.pk.clone()).unwrap_or_default()),
         }
     }
@@ -292,6 +294,7 @@ impl App {
             Src::Query => View::Sql,
             Src::Shell => View::Shell,
             Src::Content => View::Documents,
+            Src::Aggregate => View::Aggregate,
         };
         if let Some(name) = self.t().and_then(|t| t.script.as_ref()).filter(|b| b.view == view).map(|b| match &b.r {
             crate::library::ScriptRef::File { rel, .. } => rel.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -305,6 +308,7 @@ impl App {
             (Src::Query, true) => "query-result".into(),
             (Src::Shell, true) => "shell-result".into(),
             (Src::Shell, false) => format!("{coll}-shell"),
+            (Src::Aggregate, false) => format!("{coll}-aggregate"),
             (_, true) => "export".into(),
             (_, false) => coll,
         }
@@ -339,6 +343,12 @@ impl App {
             put("Sort", &t.ran_txt[1]);
             if t.sql.is_none() {
                 put("Projection", &t.ran_txt[2]);
+            }
+        }
+        if src == Src::Aggregate {
+            put("Pipeline", &t.agg_txt);
+            if let Some(i) = t.agg_stage {
+                put("Output after stage", &(i + 1).to_string());
             }
         }
         out
@@ -498,6 +508,7 @@ fn shown_count(t: &Tab, src: Src) -> usize {
         Src::Query => t.sql.as_ref().and_then(|s| s.cur_set()).map_or(0, |x| x.rows.len()),
         Src::Shell => t.shell.docs.len(),
         Src::Content => t.docs.len(),
+        Src::Aggregate => t.agg_docs.len(),
     }
 }
 

@@ -70,3 +70,22 @@ fn the_aggregate_run_options_hold_explain_and_copy_as_code() {
     ui.show("Explain");
     ui.show("Copy as code");
 }
+
+#[test]
+fn aggregate_results_offer_copy_as_and_export_of_every_result() {
+    let Some(mut ui) = demo_ui(|a| {
+        three_stages(a);
+        let t = &mut a.core.test_mut().tabs[1];
+        t.agg_docs = (0..3).map(|i| db::Row::from_doc(&doc! { "_id": i, "n": i * 2 }).unwrap()).collect();
+        t.agg_ms = Some(4);
+    }) else { return };
+    ui.show("Copy as");
+    ui.click("Export…");
+    match &ui.app().modal {
+        Some(Modal::Export(f)) => {
+            assert!(f.src == quarry_core::state::export::Src::Aggregate, "Export did not read the aggregate results");
+            assert_eq!(f.shown, 3, "Export did not count every aggregate result");
+        }
+        _ => panic!("Export… did not open the Export dialog"),
+    }
+}

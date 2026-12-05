@@ -65,6 +65,8 @@ pub enum Src {
     Query,
     Shell,
     Content,
+    /// The Aggregate view's results, at most the first 1000.
+    Aggregate,
 }
 
 /// What it takes to run the statement of a Query result again for every row. The connection is named, never held: Core
