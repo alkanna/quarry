@@ -103,3 +103,24 @@ fn the_tree_filter_sits_under_the_identity_card() {
     check_identity_card(App::load_demo);
     check_identity_card(App::load_sql_demo);
 }
+
+/// A long string in the side panel is cut before its type label. The type used to overflow the row, the panel grew to
+/// fit it toward the left, and the start of every key and the _id went behind the table.
+#[test]
+fn a_long_string_does_not_widen_the_side_panel() {
+    let Some(mut ui) = demo_ui(|a| {
+        a.load_demo();
+        a.core.test_mut().prefs.open_inline = false;
+        let t = &mut a.core.test_mut().tabs[1];
+        t.view = View::Documents;
+        t.docs = vec![db::Row::from_doc(&doc! { "_id": 1, "assignable": true, "description": "y".repeat(400) }).unwrap()];
+        t.selected = Some((false, 0));
+        a.core.test_mut().cur = 1;
+    }) else { return };
+    ui.show("assignable");
+    ui.h.run_steps(10);
+    let screen = ui.h.ctx.content_rect();
+    let key = ui.h.get_by_label("assignable").rect();
+    // 460 is the panel's default width; it may only shrink from there.
+    assert!(key.left() >= screen.right() - 460.0, "the side panel grew past its width: its key starts at {}, the window ends at {}", key.left(), screen.right());
+}

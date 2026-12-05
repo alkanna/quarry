@@ -488,8 +488,14 @@ impl App {
                             Bson::String(s) if s.len() > LEAF_MAX => format!("\"{}…\"", s.chars().take(LEAF_MAX).collect::<String>()),
                             _ => leaf_text(leaf),
                         };
-                        let r = ui.add(egui::Label::new(RichText::new(&text).monospace().color(color_of(leaf))).truncate().sense(Sense::click()));
-                        ui.label(RichText::new(db::type_name(leaf)).font(FontId::monospace(10.5)).color(FAINT()));
+                        // A truncated label takes all the room left, so the type after it would overflow the row and widen the side panel.
+                        let ty = db::type_name(leaf);
+                        let ty_w = ui.painter().layout_no_wrap(ty.to_string(), FontId::monospace(10.5), FAINT()).size().x + ui.spacing().item_spacing.x;
+                        let r = ui.scope(|ui| {
+                            ui.set_max_width((ui.available_width() - ty_w).max(0.0));
+                            ui.add(egui::Label::new(RichText::new(&text).monospace().color(color_of(leaf))).truncate().sense(Sense::click()))
+                        }).inner;
+                        ui.label(RichText::new(ty).font(FontId::monospace(10.5)).color(FAINT()));
                         let id_like = matches!(leaf, Bson::ObjectId(_)) || matches!(leaf, Bson::String(s) if s.len() <= 64);
                         if let Some(p) = self.t().filter(|t| id_like && !t.related.is_empty()).and_then(|t| t.related.get(&db::compact(leaf))) {
                             ui.label(RichText::new(p).size(TXT_SMALL).color(C_LINK())).on_hover_text("Preview of the referenced document");
