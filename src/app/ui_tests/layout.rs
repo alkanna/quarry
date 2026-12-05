@@ -103,3 +103,27 @@ fn the_tree_filter_sits_under_the_identity_card() {
     check_identity_card(App::load_demo);
     check_identity_card(App::load_sql_demo);
 }
+
+/// A long value must not grow the side panel toward the table, which would hide the start of every key.
+#[test]
+fn a_long_string_does_not_widen_the_side_panel() {
+    fn rows(s: &str) -> Vec<db::Row> {
+        vec![db::Row::from_doc(&doc! { "_id": 1, "assignable": true, "description": s }).unwrap()]
+    }
+    let Some(mut ui) = demo_ui(|a| {
+        a.load_demo();
+        a.core.test_mut().prefs.open_inline = false;
+        let t = &mut a.core.test_mut().tabs[1];
+        t.view = View::Documents;
+        t.docs = rows("short");
+        t.selected = Some((false, 0));
+        a.core.test_mut().cur = 1;
+    }) else { return };
+    ui.show("assignable");
+    ui.h.run_steps(10);
+    let short = ui.h.get_by_label("assignable").rect().left();
+    ui.h.state_mut().core.test_mut().tabs[1].docs = rows(&"y".repeat(400));
+    ui.h.run_steps(10);
+    let long = ui.h.get_by_label("assignable").rect().left();
+    assert_eq!(long, short, "the side panel grew with a long value and moved its keys left");
+}
