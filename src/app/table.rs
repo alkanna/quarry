@@ -626,6 +626,15 @@ impl App {
                             if let Some(why) = &sql_why[ci] {
                                 cr = cr.on_hover_text(why.as_str());
                             }
+                            // Read in place: decoding the value would copy a whole object or array under the pointer every frame.
+                            let oid = match v {
+                                Some(Val::B(Bson::ObjectId(o))) => Some(*o),
+                                Some(Val::R(mongodb::bson::RawBsonRef::ObjectId(o))) => Some(o),
+                                _ => None,
+                            };
+                            if cr.hovered() && let Some(o) = oid {
+                                cr = cr.on_hover_text(db::oid_created(&o, mongodb::bson::DateTime::now()));
+                            }
                             // Added after the cell so it takes the click; a NULL points to nothing and gets no link.
                             if let (Some(k), Some(val)) = (fk_of[ci], v) && !val.is_null() {
                                 let fr = fk_link(ui, cell, ui.scope_id().with(("fk", i, ci)), &fks[k]);

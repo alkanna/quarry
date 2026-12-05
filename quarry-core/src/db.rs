@@ -873,6 +873,28 @@ fn uuid_of(b: &Bson) -> Option<mongodb::bson::Uuid> {
     }
 }
 
+/// When an ObjectId was made, read from its first four bytes, as "2026-11-17 16:09:20 UTC".
+pub fn oid_when(o: &mongodb::bson::oid::ObjectId) -> String {
+    o.timestamp().try_to_rfc3339_string().map(|s| s.replace('T', " ").replace('Z', " UTC")).unwrap_or_default()
+}
+
+/// `oid_when` and how long before `now`.
+pub fn oid_created(o: &mongodb::bson::oid::ObjectId, now: mongodb::bson::DateTime) -> String {
+    let when = oid_when(o);
+    let s = (now.timestamp_millis() - o.timestamp().timestamp_millis()) / 1000;
+    let n = |n: i64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    // The id's time comes from the server's clock and `now` from this one, so a minute either way is "just now".
+    let ago = match s {
+        ..-60 => "in the future".to_string(),
+        -60..60 => "just now".to_string(),
+        60..3600 => n(s / 60, "minute"),
+        3600..86400 => n(s / 3600, "hour"),
+        86400..31_536_000 => n(s / 86400, "day"),
+        _ => n(s / 31_536_000, "year"),
+    };
+    format!("Created {when}, {ago}")
+}
+
 /// The original flags whole numbers in this range as likely Unix timestamps in seconds
 /// (fieldTypes.number.getInfo, renderer line 31150).
 pub fn possible_timestamp(b: &Bson) -> Option<String> {
@@ -1084,6 +1106,20 @@ pub fn edit_path(d: &Document, path: &[String], value: Option<Bson>) -> Res<Docu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_object_id_tells_when_it_was_created() {
+        let o = mongodb::bson::oid::ObjectId::parse_str("6afc7c30d267f5271b4c1a8e").unwrap();
+        let made = o.timestamp().timestamp_millis();
+        let at = |s: i64| oid_created(&o, mongodb::bson::DateTime::from_millis(made + s * 1000));
+        let days = at(16 * 86400 + 5);
+        assert!(days.starts_with("Created 2026-11-17 16:09:20"), "{days}");
+        assert!(days.ends_with(", 16 days ago"), "{days}");
+        assert!(at(3600).ends_with(", 1 hour ago"));
+        assert!(at(-5).ends_with(", just now"), "a server clock a little ahead is not the future");
+        assert!(at(-120).ends_with(", in the future"));
+        assert!(at(11 * 31_536_000).ends_with(", 11 years ago"));
+    }
 
     #[test]
     fn builder_stages() {

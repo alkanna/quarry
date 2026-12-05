@@ -509,8 +509,15 @@ impl App {
                         if let Some(ts) = db::possible_timestamp(leaf) {
                             ui.label(RichText::new(format!("= {ts}?")).font(FontId::monospace(TXT_SECTION)).color(C_DATE())).on_hover_text("This number looks like a Unix timestamp in seconds");
                         }
+                        let created = match leaf {
+                            Bson::ObjectId(o) if r.hovered() => Some(db::oid_created(o, mongodb::bson::DateTime::now())),
+                            _ => None,
+                        };
+                        let hint = editable.then(|| if text.len() > 60 { text.chars().take(600).collect::<String>() } else { "Double-click to edit, right-click for more".into() });
+                        let tip: Vec<String> = [created, hint].into_iter().flatten().collect();
+                        let r = if tip.is_empty() { r } else { r.on_hover_text(tip.join("\n")) };
                         let r = if editable {
-                            let r = r.on_hover_cursor(egui::CursorIcon::Text).on_hover_text(if text.len() > 60 { text.chars().take(600).collect::<String>() } else { "Double-click to edit, right-click for more".into() });
+                            let r = r.on_hover_cursor(egui::CursorIcon::Text);
                             if r.double_clicked() && path.first().is_some_and(|k| k != "_id") {
                                 acts.push(TreeAct::Start(path.clone(), leaf.clone()));
                             }
@@ -631,7 +638,7 @@ fn inline_editor(ui: &mut egui::Ui, inl: &mut Inline, acts: &mut Vec<TreeAct>) {
     let (msg, alert, fix): (String, bool, Option<&str>) = match db::make_value(inl.kind, &inl.text) {
         Err(_) if inl.kind == "int" && inl.text.trim().parse::<i64>().is_ok() => ("Too big for Int32".into(), true, Some("Save as Int64")),
         Err(m) => (m, true, None),
-        Ok(Bson::ObjectId(o)) => (format!("Made {}, read from the id", o.timestamp().try_to_rfc3339_string().map(|t| t.replace('T', " ").replace('Z', " UTC")).unwrap_or_default()), false, None),
+        Ok(Bson::ObjectId(o)) => (format!("Made {}, read from the id", db::oid_when(&o)), false, None),
         Ok(_) => return,
     };
     let (_, fixed) = pickers::callout(&ctx, tid.with("check"), below, egui::Align2::LEFT_TOP, &msg, alert.then_some(super::errors::paint_alert as fn(&egui::Painter, egui::Pos2, Color32)), fix);
