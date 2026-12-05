@@ -878,7 +878,8 @@ impl App {
         self.row_act(ui, row_act, docs, &checked);
     }
 
-    /// Documents rows get the document menu, Indexes rows the index menu, other result rows none.
+    /// Documents rows get the document menu, Indexes rows the index menu, Shell and Aggregate results Copy as and Export,
+    /// other result rows none.
     fn row_menu_kind(&self, agg: bool) -> RowMenu {
         match (agg, self.t().map(|t| t.view)) {
             (false, _) if self.t().and_then(|t| t.sql.as_ref()).is_some_and(|s| s.matched.is_some()) => RowMenu::SqlGrouped,
@@ -886,6 +887,7 @@ impl App {
             (false, _) => RowMenu::Docs,
             (true, Some(View::Indexes)) => RowMenu::Indexes,
             (true, Some(View::Shell)) => RowMenu::Results(self.t().is_some_and(|t| t.sql.is_some())),
+            (true, Some(View::Aggregate)) => RowMenu::Results(false),
             _ => RowMenu::None,
         }
     }

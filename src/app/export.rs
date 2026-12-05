@@ -29,6 +29,7 @@ impl App {
             Src::Query => t.sql.as_ref().and_then(|s| s.cur_set()).map(|x| x.rows.iter().map(db::Row::owned).collect()).unwrap_or_default(),
             Src::Shell => t.shell.docs.iter().map(db::Row::owned).collect(),
             Src::Content => t.docs.iter().map(db::Row::owned).collect(),
+            Src::Aggregate => t.agg_docs.iter().map(db::Row::owned).collect(),
         }
     }
 
@@ -36,6 +37,7 @@ impl App {
     pub(super) fn grid_src(&self) -> Src {
         match self.t().map(|t| (t.view, t.sql.is_some())) {
             Some((View::Shell, _)) => Src::Shell,
+            Some((View::Aggregate, _)) => Src::Aggregate,
             Some((View::Sql, true)) => Src::Query,
             _ => Src::Content,
         }
@@ -66,7 +68,7 @@ impl App {
                 let cols = set.map(|s| s.cols.iter().map(|c| CopyCol { name: c.name.clone(), src: c.src.clone(), numeric: is_numeric(c.kind) }).collect()).unwrap_or_default();
                 (cols, table, Vec::new())
             }
-            Src::Shell => (keys_of(rows).into_iter().map(|n| CopyCol { numeric: infer_numeric(rows, &n), src: n.clone(), name: n }).collect(), table, Vec::new()),
+            Src::Shell | Src::Aggregate => (keys_of(rows).into_iter().map(|n| CopyCol { numeric: infer_numeric(rows, &n), src: n.clone(), name: n }).collect(), table, Vec::new()),
             Src::Content => (self.copy_cols(rows), table, t.sql.as_ref().map(|s| s.pk.clone()).unwrap_or_default()),
         }
     }
@@ -292,6 +294,7 @@ impl App {
             Src::Query => View::Sql,
             Src::Shell => View::Shell,
             Src::Content => View::Documents,
+            Src::Aggregate => View::Aggregate,
         };
         if let Some(name) = self.t().and_then(|t| t.script.as_ref()).filter(|b| b.view == view).map(|b| match &b.r {
             crate::library::ScriptRef::File { rel, .. } => rel.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -305,6 +308,7 @@ impl App {
             (Src::Query, true) => "query-result".into(),
             (Src::Shell, true) => "shell-result".into(),
             (Src::Shell, false) => format!("{coll}-shell"),
+            (Src::Aggregate, false) => format!("{coll}-aggregate"),
             (_, true) => "export".into(),
             (_, false) => coll,
         }
@@ -498,6 +502,7 @@ fn shown_count(t: &Tab, src: Src) -> usize {
         Src::Query => t.sql.as_ref().and_then(|s| s.cur_set()).map_or(0, |x| x.rows.len()),
         Src::Shell => t.shell.docs.len(),
         Src::Content => t.docs.len(),
+        Src::Aggregate => t.agg_docs.len(),
     }
 }
 

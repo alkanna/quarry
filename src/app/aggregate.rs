@@ -160,6 +160,7 @@ impl App {
         let mut code_lang = None;
         let mut stage = None;
         let mut sacts: Vec<StageAct> = Vec::new();
+        let mut res_act: Option<DocsAct> = None;
         let auto = self.core.prefs.auto_preview;
         let mut auto_now = auto;
         let t = self.t().unwrap();
@@ -295,6 +296,19 @@ impl App {
                 } else if let Some(ms) = t.agg_ms {
                     let from = t.agg_stage.map_or(String::new(), |i| format!("Output after stage {}  ", i + 1));
                     ui.label(RichText::new(format!("{from}{} results  {} ms  (first 1000 shown)", t.agg_docs.len(), ms)).color(MUTED()));
+                    if !t.agg_docs.is_empty() {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Export…").clicked() {
+                                res_act = Some(DocsAct::Export);
+                            }
+                            ui.scope(|ui| {
+                                quiet_look(ui);
+                                if let Some(a) = ui.menu_button("Copy as", |ui| copy_as_menu(ui, false)).inner.flatten() {
+                                    res_act = Some(a);
+                                }
+                            });
+                        });
+                    }
                 }
             });
             if !labels.is_empty() {
@@ -335,6 +349,15 @@ impl App {
         }
         if explain {
             self.explain();
+        }
+        match res_act {
+            // No rows passed, so the dialog starts on every result rather than on a selection.
+            Some(DocsAct::Export) => self.open_export(Vec::new(), false),
+            Some(a) => {
+                let docs = self.t().map(|t| t.agg_docs.iter().map(db::Row::owned).collect()).unwrap_or_default();
+                self.docs_act(ui.ctx(), a, docs);
+            }
+            None => {}
         }
         ui.add_space(6.0);
         if !builder || has_results {

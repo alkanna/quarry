@@ -563,7 +563,7 @@ impl App {
             ui.label(RichText::new(if loading { "Loading…" } else { "No documents" }).color(MUTED()));
         } else {
             let sql = self.t().is_some_and(|t| t.sql.is_some());
-            if !agg || view == View::Shell {
+            if !agg || matches!(view, View::Shell | View::Aggregate) {
                 self.selection_bar(ui, docs);
             }
             ui.scope(|ui| {
@@ -609,8 +609,8 @@ impl App {
         let hidden = self.modal.is_some() || self.core.insert.is_some();
         let sql = self.t().is_some_and(|t| t.sql.is_some());
         let grouped = self.t().and_then(|t| t.sql.as_ref()).is_some_and(|s| s.matched.is_some());
-        // Query and Shell results are read only: no edit or delete actions.
-        let results_view = self.t().is_some_and(|t| matches!(t.view, View::Sql | View::Shell));
+        // Query, Shell and Aggregate results are read only: no edit or delete actions.
+        let results_view = self.t().is_some_and(|t| matches!(t.view, View::Sql | View::Shell | View::Aggregate));
         let (cancel, act) = selection_area(ui, n, hidden, results_view, sql, grouped);
         if cancel {
             let tab = self.t().unwrap().uid;
