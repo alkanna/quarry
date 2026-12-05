@@ -112,12 +112,12 @@ impl MenuBar {
         let pending = Arc::new(Mutex::new(Vec::new()));
         let (p, ctx) = (pending.clone(), ctx.clone());
         // Menu clicks arrive outside egui's input, so they also wake the otherwise idle app.
-        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+        MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
             if let Some(a) = acts.get(&e.id) {
                 p.lock().unwrap().push(*a);
                 ctx.request_repaint();
             }
-        }));
+        })));
         Self { _menu: menu, pending, restore: None }
     }
 

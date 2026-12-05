@@ -1296,7 +1296,7 @@ pub(crate) fn visuals(theme: egui::Theme, p: &Palette) -> egui::Visuals {
     v.window_fill = p.raised;
     v.extreme_bg_color = p.bg;
     v.faint_bg_color = p.stripe;
-    v.code_bg_color = p.hover;
+    v.code.bg_color = p.hover;
     v.window_stroke = Stroke::new(1.0, p.border);
     v.window_corner_radius = CornerRadius::same(R_LG);
     v.menu_corner_radius = CornerRadius::same(R_MD);

@@ -13,12 +13,12 @@ members = ["quarry-core"]
 
 [dependencies]
 quarry-core = { path = "quarry-core" }
-eframe = { version = "0.37", features = ["persistence"] }
+eframe = { version = "0.38", features = ["persistence"] }
 # Only for its bundled monochrome icon font, used for toolbar icons; eframe already depends on it.
-egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 mongodb = { version = "3", features = ["socks5-proxy"] }
 # The SOCKS5 client for SQL connections; mongodb already builds it for its own proxy option. Keep it on mongodb's version so it builds once.
-fast-socks5 = "0.10"
+fast-socks5 = "1.0"
 # MySQL and MariaDB. Postgres and SQLite are one feature each when they come. Runtime queries only, no macros.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "mysql", "mysql-rsa", "postgres"] }
 # Executor::describe sits behind the drivers' offline feature since sqlx 0.9; enabling it here avoids the macros crate.
@@ -36,13 +36,13 @@ rfd = "0.18"
 trash = "5"
 dirs = "7"
 # Excel export. constant_memory streams a sheet of any size through a temp file.
-rust_xlsxwriter = { version = "0.104", default-features = false, features = ["constant_memory"] }
+rust_xlsxwriter = { version = "0.105", default-features = false, features = ["constant_memory"] }
 # Custom rail icons are imported from any of these and stored as PNG.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 sha2 = "0.11"
 # Already in the build through sqlx; signs agents.json, proves both ends of the AI agents link and keys the scrub hash.
 hmac = "0.13"
-russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh = { version = "0.66", default-features = false, features = ["ring", "rsa", "flate2"] }
 chacha20poly1305 = { version = "0.11.0", features = ["getrandom"] }
 # Already in the build through russh; compresses SQL dumps saved as .gz.
 flate2 = "1"
@@ -83,7 +83,7 @@ quarry-core = { path = "quarry-core", features = ["test-support"] }
 # Already in the build through rust_xlsxwriter; the xlsx tests read the file back.
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # Drives the real App without a window in the tests under src/app/ui_tests.
-egui_kittest = { version = "0.37", features = ["eframe"] }
+egui_kittest = { version = "0.38", features = ["eframe"] }
 
 [profile.release]
 lto = "thin"
@@ -107,5 +107,5 @@ opt-level = 0
 [target.'cfg(target_os = "macos")'.dependencies]
 # Already used by eframe; named here only to keep benchmark and test windows in the background.
 winit = { version = "0.30", default-features = false }
-muda = { version = "0.21", default-features = false }
+muda = { version = "0.22", default-features = false }
 arboard = { version = "3", default-features = false }

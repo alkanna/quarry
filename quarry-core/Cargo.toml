@@ -13,7 +13,7 @@ test-support = []
 # Same versions and features as the app's manifest, so each builds once.
 [dependencies]
 mongodb = { version = "3", features = ["socks5-proxy"] }
-fast-socks5 = "0.10"
+fast-socks5 = "1.0"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "mysql", "mysql-rsa", "postgres"] }
 sqlx-mysql = { version = "0.9", default-features = false, features = ["offline"] }
 sqlx-postgres = { version = "0.9", default-features = false, features = ["offline"] }
@@ -25,10 +25,10 @@ json5 = "1"
 keyring = "4"
 trash = "5"
 dirs = "7"
-rust_xlsxwriter = { version = "0.104", default-features = false, features = ["constant_memory"] }
+rust_xlsxwriter = { version = "0.105", default-features = false, features = ["constant_memory"] }
 sha2 = "0.11"
 hmac = "0.13"
-russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh = { version = "0.66", default-features = false, features = ["ring", "rsa", "flate2"] }
 chacha20poly1305 = { version = "0.11.0", features = ["getrandom"] }
 flate2 = "1"
 sqlformat = "0.5.0"

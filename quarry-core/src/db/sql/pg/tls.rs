@@ -242,9 +242,15 @@ fn error_response(msg: &str) -> Vec<u8> {
     out
 }
 
+/// rustls deprecates ring for lacking post-quantum key exchange; aws-lc-rs would add a C and CMake build to every target.
+#[allow(deprecated)]
+fn ring() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 /// The roots the mode trusts (see `verifier_with`) and the client certificate.
 fn config(mode: SslMode, ca: &str, client: Option<(Vec<u8>, Vec<u8>)>) -> Res<ClientConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(ring());
     let b = ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().map_err(|e| tls(&e))?.dangerous().with_custom_certificate_verifier(verifier(mode, ca, provider)?);
     match client {
         Some((cert, key)) => {
@@ -415,7 +421,7 @@ mod tests {
                 r.add(public.clone()).unwrap();
                 r
             };
-            let v = verifier_with(mode, ca, Arc::new(rustls::crypto::ring::default_provider()), web)?;
+            let v = verifier_with(mode, ca, Arc::new(ring()), web)?;
             v.verify_server_cert(&site, &[], &ServerName::try_from(host.to_string()).unwrap(), &[], UnixTime::now()).map(|_| ()).map_err(|e| e.to_string())
         };
         // With the web roots beside the file, verify-ca forgave the name and took any public site's certificate.
@@ -454,7 +460,7 @@ mod tests {
         let ca = d.join("ca.crt").display().to_string();
         let leaf = CertificateDer::from_pem_file(d.join("server.crt")).unwrap();
         let verify = |mode: SslMode, ca: &str, host: &str| {
-            let v = verifier(mode, ca, Arc::new(rustls::crypto::ring::default_provider())).unwrap();
+            let v = verifier(mode, ca, Arc::new(ring())).unwrap();
             let name = ServerName::try_from(host.to_string()).unwrap();
             v.verify_server_cert(&leaf, &[], &name, &[], UnixTime::now())
         };

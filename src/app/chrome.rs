@@ -125,11 +125,11 @@ impl App {
         }
         let taken = slot.lock().unwrap().take();
         if let Some(img) = taken {
-            let px: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+            let px: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            match image::RgbaImage::from_raw(img.size[0] as u32, img.size[1] as u32, px).map(|i| i.save(&*path)) {
+            match image::RgbaImage::from_raw(img.width() as u32, img.height() as u32, px).map(|i| i.save(&*path)) {
                 Some(Ok(())) => eprintln!("saved {}", path.display()),
                 other => eprintln!("screenshot failed: {other:?}"),
             }

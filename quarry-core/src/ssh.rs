@@ -242,7 +242,7 @@ pub async fn open(conf: &SshConf, secrets: &SshSecrets, timeout: std::time::Dura
 fn proxy_words(name: &str, to: &(String, u16), e: &fast_socks5::SocksError) -> String {
     use fast_socks5::SocksError as E;
     match e {
-        E::AuthenticationRejected(_) | E::AuthenticationFailed(_) | E::AuthMethodUnacceptable(_) => format!("The SOCKS5 proxy {name} refused the login: {e}"),
+        E::AuthenticationRejected(_) | E::AuthMethodUnacceptable(_) => format!("The SOCKS5 proxy {name} refused the login: {e}"),
         E::ReplyError(_) => format!("The SOCKS5 proxy {name} could not reach {}:{}: {e}", to.0, to.1),
         _ => format!("The SOCKS5 proxy {name} failed: {e}"),
     }
@@ -464,30 +464,24 @@ mod tests {
 
     /// A SOCKS5 server in this process that connects to whatever it is asked for, with or without a password.
     async fn socks_server(login: Option<(&str, &str)>) -> u16 {
-        use fast_socks5::server::{Authentication, Config, SimpleUserPassword, Socks5Socket};
-        async fn run<A: Authentication + 'static>(l: TcpListener, conf: Config<A>)
-        where
-            A::Item: Send,
-        {
-            let conf = Arc::new(conf);
-            while let Ok((s, _)) = l.accept().await {
-                let conf = conf.clone();
-                tokio::spawn(async move {
-                    let _ = Socks5Socket::new(s, conf).upgrade_to_socks5().await;
-                });
-            }
-        }
+        use fast_socks5::server::{run_tcp_proxy, DnsResolveHelper as _, Socks5ServerProtocol};
+        let login = login.map(|(u, p)| (u.to_string(), p.to_string()));
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
-        match login {
-            Some((username, password)) => {
-                let conf = Config::<fast_socks5::server::DenyAuthentication>::default().with_authentication(SimpleUserPassword { username: username.into(), password: password.into() });
-                tokio::spawn(run(l, conf));
+        tokio::spawn(async move {
+            while let Ok((s, _)) = l.accept().await {
+                let login = login.clone();
+                tokio::spawn(async move {
+                    let proto = match &login {
+                        Some((user, pass)) => Socks5ServerProtocol::accept_password_auth(s, |u, p| u == *user && p == *pass).await.map(|a| a.0),
+                        None => Socks5ServerProtocol::accept_no_auth(s).await,
+                    };
+                    let cmd: Result<_, Box<dyn std::error::Error + Send + Sync>> = async { Ok(proto?.read_command().await?.resolve_dns().await?) }.await;
+                    let Ok((proto, _, to)) = cmd else { return };
+                    let _ = run_tcp_proxy(proto, &to, std::time::Duration::from_secs(10), false).await;
+                });
             }
-            None => {
-                tokio::spawn(run(l, Config::<fast_socks5::server::DenyAuthentication>::default()));
-            }
-        }
+        });
         port
     }
 
