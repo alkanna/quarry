@@ -495,18 +495,19 @@ impl App {
                         };
                         // A truncated label takes all the room left, so the type after it would be pushed out of the row.
                         let ty = db::type_name(leaf);
-                        let ty_w = ui.painter().layout_no_wrap(ty.to_string(), FontId::monospace(TXT_SECTION), FAINT()).size().x + ui.spacing().item_spacing.x;
+                        let ty_font = FontId::monospace(TXT_SECTION);
+                        let ty_w = text_w(ui, ty, ty_font.clone()) + ui.spacing().item_spacing.x;
                         let r = ui.scope(|ui| {
                             ui.set_max_width((ui.available_width() - ty_w).max(0.0));
                             ui.add(egui::Label::new(RichText::new(&text).monospace().color(color_of(leaf))).truncate().sense(Sense::click()))
                         }).inner;
-                        ui.label(RichText::new(ty).font(FontId::monospace(TXT_SECTION)).color(FAINT()));
+                        ui.label(RichText::new(ty).font(ty_font).color(FAINT()));
                         let id_like = matches!(leaf, Bson::ObjectId(_)) || matches!(leaf, Bson::String(s) if s.len() <= 64);
                         if let Some(p) = self.t().filter(|t| id_like && !t.related.is_empty()).and_then(|t| t.related.get(&db::compact(leaf))) {
                             ui.label(RichText::new(p).size(TXT_SMALL).color(C_LINK())).on_hover_text("Preview of the referenced document");
                         }
                         if let Some(ts) = db::possible_timestamp(leaf) {
-                            ui.label(RichText::new(format!("= {ts}?")).font(FontId::monospace(10.5)).color(C_DATE())).on_hover_text("This number looks like a Unix timestamp in seconds");
+                            ui.label(RichText::new(format!("= {ts}?")).font(FontId::monospace(TXT_SECTION)).color(C_DATE())).on_hover_text("This number looks like a Unix timestamp in seconds");
                         }
                         let r = if editable {
                             let r = r.on_hover_cursor(egui::CursorIcon::Text).on_hover_text(if text.len() > 60 { text.chars().take(600).collect::<String>() } else { "Double-click to edit, right-click for more".into() });
