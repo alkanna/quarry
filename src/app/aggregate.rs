@@ -351,7 +351,7 @@ impl App {
             self.explain();
         }
         match res_act {
-            // No rows passed, so the dialog starts on every result rather than on a selection.
+            // No rows given, so the dialog starts on every result.
             Some(DocsAct::Export) => self.open_export(Vec::new(), false),
             Some(a) => {
                 let docs = self.shown_rows(super::export::Src::Aggregate);
