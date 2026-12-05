@@ -886,8 +886,7 @@ impl App {
             (false, _) if self.t().is_some_and(|t| t.sql.is_some()) => RowMenu::Sql,
             (false, _) => RowMenu::Docs,
             (true, Some(View::Indexes)) => RowMenu::Indexes,
-            (true, Some(View::Shell)) => RowMenu::Results(self.t().is_some_and(|t| t.sql.is_some())),
-            (true, Some(View::Aggregate)) => RowMenu::Results(false),
+            (true, Some(View::Shell | View::Aggregate)) => RowMenu::Results(self.t().is_some_and(|t| t.sql.is_some())),
             _ => RowMenu::None,
         }
     }

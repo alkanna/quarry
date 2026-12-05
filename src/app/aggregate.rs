@@ -354,7 +354,7 @@ impl App {
             // No rows passed, so the dialog starts on every result rather than on a selection.
             Some(DocsAct::Export) => self.open_export(Vec::new(), false),
             Some(a) => {
-                let docs = self.t().map(|t| t.agg_docs.iter().map(db::Row::owned).collect()).unwrap_or_default();
+                let docs = self.shown_rows(super::export::Src::Aggregate);
                 self.docs_act(ui.ctx(), a, docs);
             }
             None => {}

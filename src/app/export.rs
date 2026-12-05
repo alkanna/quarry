@@ -23,7 +23,7 @@ fn keys_of(rows: &[Document]) -> Vec<String> {
 
 impl App {
     /// The rows a grid shows, decoded, and for the Shell the offset of the checked page in them.
-    fn shown_rows(&self, src: Src) -> Vec<Document> {
+    pub(super) fn shown_rows(&self, src: Src) -> Vec<Document> {
         let Some(t) = self.t() else { return Vec::new() };
         match src {
             Src::Query => t.sql.as_ref().and_then(|s| s.cur_set()).map(|x| x.rows.iter().map(db::Row::owned).collect()).unwrap_or_default(),
