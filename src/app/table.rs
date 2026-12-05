@@ -632,7 +632,7 @@ impl App {
                                 Some(Val::R(mongodb::bson::RawBsonRef::ObjectId(o))) => Some(o),
                                 _ => None,
                             };
-                            if let (true, Some(o)) = (cr.hovered(), oid) {
+                            if cr.hovered() && let Some(o) = oid {
                                 cr = cr.on_hover_text(db::oid_created(&o, mongodb::bson::DateTime::now()));
                             }
                             // Added after the cell so it takes the click; a NULL points to nothing and gets no link.

@@ -873,11 +873,15 @@ fn uuid_of(b: &Bson) -> Option<mongodb::bson::Uuid> {
     }
 }
 
-/// When an ObjectId was made, read from its first four bytes, and how long before `now`.
+/// When an ObjectId was made, read from its first four bytes, as "2026-11-17 16:09:20 UTC".
+pub fn oid_when(o: &mongodb::bson::oid::ObjectId) -> String {
+    o.timestamp().try_to_rfc3339_string().map(|s| s.replace('T', " ").replace('Z', " UTC")).unwrap_or_default()
+}
+
+/// `oid_when` and how long before `now`.
 pub fn oid_created(o: &mongodb::bson::oid::ObjectId, now: mongodb::bson::DateTime) -> String {
-    let t = o.timestamp();
-    let when = t.try_to_rfc3339_string().map(|s| s.replace('T', " ").replace('Z', " UTC")).unwrap_or_default();
-    let s = (now.timestamp_millis() - t.timestamp_millis()) / 1000;
+    let when = oid_when(o);
+    let s = (now.timestamp_millis() - o.timestamp().timestamp_millis()) / 1000;
     let n = |n: i64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
     // The id's time comes from the server's clock and `now` from this one, so a minute either way is "just now".
     let ago = match s {
