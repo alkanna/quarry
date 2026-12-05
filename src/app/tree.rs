@@ -128,7 +128,7 @@ impl App {
             .frame(egui::Frame::new().fill(PANEL()).inner_margin(12))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                    // A row wider than the panel is cut at its edge. Left to grow, the panel widened toward the table and hid the start of every key.
+                    // Rows wider than the panel are cut at its edge: a right panel grows toward the left and hides the start of every key.
                     let mut body = ui.new_child(egui::UiBuilder::new().max_rect(ui.available_rect_before_wrap()));
                     self.doc_body(&mut body, &d, from_agg, None);
                     ui.allocate_space(egui::vec2(ui.available_width(), body.min_rect().height()));
@@ -493,7 +493,7 @@ impl App {
                             Bson::String(s) if s.len() > LEAF_MAX => format!("\"{}…\"", s.chars().take(LEAF_MAX).collect::<String>()),
                             _ => leaf_text(leaf),
                         };
-                        // A truncated label takes all the room left, so the type after it would be pushed out of the row.
+                        // A truncated label takes all the room left, which would push the type out of the row.
                         let ty = db::type_name(leaf);
                         let ty_font = FontId::monospace(TXT_SECTION);
                         let ty_w = text_w(ui, ty, ty_font.clone()) + ui.spacing().item_spacing.x;

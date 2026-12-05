@@ -104,8 +104,7 @@ fn the_tree_filter_sits_under_the_identity_card() {
     check_identity_card(App::load_sql_demo);
 }
 
-/// A long string in the side panel leaves its keys where a short one puts them. A row wider than the panel used to grow
-/// the panel toward the left, and the start of every key and the _id went behind the table.
+/// A long value must not grow the side panel toward the table, which would hide the start of every key.
 #[test]
 fn a_long_string_does_not_widen_the_side_panel() {
     fn rows(s: &str) -> Vec<db::Row> {
