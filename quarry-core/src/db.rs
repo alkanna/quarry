@@ -879,12 +879,14 @@ pub fn oid_created(o: &mongodb::bson::oid::ObjectId, now: mongodb::bson::DateTim
     let when = t.try_to_rfc3339_string().map(|s| s.replace('T', " ").replace('Z', " UTC")).unwrap_or_default();
     let s = (now.timestamp_millis() - t.timestamp_millis()) / 1000;
     let n = |n: i64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    // The id's time comes from the server's clock and `now` from this one, so a minute either way is "just now".
     let ago = match s {
-        ..0 => "in the future".to_string(),
-        0..60 => n(s, "second"),
+        ..-60 => "in the future".to_string(),
+        -60..60 => "just now".to_string(),
         60..3600 => n(s / 60, "minute"),
         3600..86400 => n(s / 3600, "hour"),
-        _ => n(s / 86400, "day"),
+        86400..31_536_000 => n(s / 86400, "day"),
+        _ => n(s / 31_536_000, "year"),
     };
     format!("Created {when}, {ago}")
 }
@@ -1110,7 +1112,9 @@ mod tests {
         assert!(days.starts_with("Created 2026-11-17 16:09:20"), "{days}");
         assert!(days.ends_with(", 16 days ago"), "{days}");
         assert!(at(3600).ends_with(", 1 hour ago"));
-        assert!(at(-5).ends_with(", in the future"));
+        assert!(at(-5).ends_with(", just now"), "a server clock a little ahead is not the future");
+        assert!(at(-120).ends_with(", in the future"));
+        assert!(at(11 * 31_536_000).ends_with(", 11 years ago"));
     }
 
     #[test]

@@ -629,7 +629,7 @@ fn inline_editor(ui: &mut egui::Ui, inl: &mut Inline, acts: &mut Vec<TreeAct>) {
     let (msg, alert, fix): (String, bool, Option<&str>) = match db::make_value(inl.kind, &inl.text) {
         Err(_) if inl.kind == "int" && inl.text.trim().parse::<i64>().is_ok() => ("Too big for Int32".into(), true, Some("Save as Int64")),
         Err(m) => (m, true, None),
-        Ok(Bson::ObjectId(o)) => (db::oid_created(&o, mongodb::bson::DateTime::now()), false, None),
+        Ok(Bson::ObjectId(o)) => (format!("Made {}, read from the id", o.timestamp().try_to_rfc3339_string().map(|t| t.replace('T', " ").replace('Z', " UTC")).unwrap_or_default()), false, None),
         Ok(_) => return,
     };
     let (_, fixed) = pickers::callout(&ctx, tid.with("check"), below, egui::Align2::LEFT_TOP, &msg, alert.then_some(super::errors::paint_alert as fn(&egui::Painter, egui::Pos2, Color32)), fix);
