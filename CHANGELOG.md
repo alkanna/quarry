@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.62.0](https://github.com/alkanna/quarry/compare/v0.61.0...v0.62.0) (2026-12-05)
+
+
+### Features
+
+* Aggregate results can be copied and exported, from the result bar or a row menu ([#321](https://github.com/alkanna/quarry/issues/321)) ([6017819](https://github.com/alkanna/quarry/commit/6017819d1e67b843cad86513e62b453bc1ff7e43))
+* hovering an ObjectId shows when it was created, in the grid and the document tree ([#323](https://github.com/alkanna/quarry/issues/323)) ([ac68219](https://github.com/alkanna/quarry/commit/ac682190fcb607c0906eead379d9202bd81c092a))
+
+
+### Bug Fixes
+
+* a long string no longer widens the document side panel and cuts off the start of its field names ([#322](https://github.com/alkanna/quarry/issues/322)) ([1c96542](https://github.com/alkanna/quarry/commit/1c96542fa76ea5829f716cf1ea45ed6e53b447c2))
+
 ## [0.61.0](https://github.com/alkanna/quarry/compare/v0.60.1...v0.61.0) (2026-11-28)
 
 
