@@ -873,6 +873,22 @@ fn uuid_of(b: &Bson) -> Option<mongodb::bson::Uuid> {
     }
 }
 
+/// When an ObjectId was made, read from its first four bytes, and how long before `now`.
+pub fn oid_created(o: &mongodb::bson::oid::ObjectId, now: mongodb::bson::DateTime) -> String {
+    let t = o.timestamp();
+    let when = t.try_to_rfc3339_string().map(|s| s.replace('T', " ").replace('Z', " UTC")).unwrap_or_default();
+    let s = (now.timestamp_millis() - t.timestamp_millis()) / 1000;
+    let n = |n: i64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    let ago = match s {
+        ..0 => "in the future".to_string(),
+        0..60 => n(s, "second"),
+        60..3600 => n(s / 60, "minute"),
+        3600..86400 => n(s / 3600, "hour"),
+        _ => n(s / 86400, "day"),
+    };
+    format!("Created {when}, {ago}")
+}
+
 /// The original flags whole numbers in this range as likely Unix timestamps in seconds
 /// (fieldTypes.number.getInfo, renderer line 31150).
 pub fn possible_timestamp(b: &Bson) -> Option<String> {
@@ -1084,6 +1100,18 @@ pub fn edit_path(d: &Document, path: &[String], value: Option<Bson>) -> Res<Docu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_object_id_tells_when_it_was_created() {
+        let o = mongodb::bson::oid::ObjectId::parse_str("6afc7c30d267f5271b4c1a8e").unwrap();
+        let made = o.timestamp().timestamp_millis();
+        let at = |s: i64| oid_created(&o, mongodb::bson::DateTime::from_millis(made + s * 1000));
+        let days = at(16 * 86400 + 5);
+        assert!(days.starts_with("Created 2026-11-17 16:09:20"), "{days}");
+        assert!(days.ends_with(", 16 days ago"), "{days}");
+        assert!(at(3600).ends_with(", 1 hour ago"));
+        assert!(at(-5).ends_with(", in the future"));
+    }
 
     #[test]
     fn builder_stages() {
