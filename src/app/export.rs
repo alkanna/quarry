@@ -59,7 +59,7 @@ impl App {
 
     /// Columns, table name and key for writing `rows` of `src` as text. The table is `insert_table`'s, so Copy as and
     /// Export agree on it.
-    fn export_sheet(&self, src: Src, rows: &[Document]) -> (Vec<CopyCol>, String, Vec<String>) {
+    pub(super) fn export_sheet(&self, src: Src, rows: &[Document]) -> (Vec<CopyCol>, String, Vec<String>) {
         let Some(t) = self.t() else { return Default::default() };
         let table = self.insert_table(src);
         match src {
@@ -343,6 +343,12 @@ impl App {
             put("Sort", &t.ran_txt[1]);
             if t.sql.is_none() {
                 put("Projection", &t.ran_txt[2]);
+            }
+        }
+        if src == Src::Aggregate {
+            put("Pipeline", &t.agg_txt);
+            if let Some(i) = t.agg_stage {
+                put("Output after stage", &(i + 1).to_string());
             }
         }
         out

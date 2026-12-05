@@ -877,7 +877,11 @@ impl App {
 
     /// Copies rows in `fmt`. HTML also goes to the clipboard as rich text on macOS, so it pastes as a table.
     pub(in crate::app) fn copy_rows_as(&mut self, ctx: &egui::Context, fmt: Fmt, rows: &[Document]) {
-        let cols = self.copy_cols(rows);
+        // Shell and Aggregate results have their own fields, not the collection's: the same columns Export writes.
+        let cols = match self.grid_src() {
+            src @ (quarry_core::state::export::Src::Shell | quarry_core::state::export::Src::Aggregate) => self.export_sheet(src, rows).0,
+            _ => self.copy_cols(rows),
+        };
         let (table, pk) = match self.t() {
             Some(t) => (t.sel.coll.clone(), t.sql.as_ref().map(|s| s.pk.clone()).unwrap_or_default()),
             None => return,
