@@ -740,8 +740,12 @@ impl App {
         if has_table {
             // The result table is the same one documents use: open, colours, right-click menu.
             // Sized to its rows so the Console sits right under a short result, not at the bottom.
-            let rows = self.core.tabs[self.core.cur].shell.docs.len().min(PAGE_SIZE as usize) as f32;
-            let h = (ui.available_height() - SHELL_PANEL_H - 34.0).max(80.0).min(TABLE_HEAD_H + rows * ROW_H + 10.0);
+            let tab = &self.core.tabs[self.core.cur];
+            let rows = tab.shell.docs.len().min(PAGE_SIZE as usize) as f32;
+            // A document opened under its row is taller than any row count, so it gets all the room.
+            let inline = self.core.prefs.open_inline && (tab.selected.is_some_and(|s| s.0) || tab.expanded.iter().any(|e| e.0));
+            let full = (ui.available_height() - SHELL_PANEL_H - 34.0).max(80.0);
+            let h = if inline { full } else { full.min(TABLE_HEAD_H + rows * ROW_H + 10.0) };
             ui.allocate_ui(egui::vec2(ui.available_width(), h), |ui| self.results(ui, true));
         }
         // An advance adds item spacing even for an empty rect, which would shift the console.
