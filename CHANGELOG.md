@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.62.1](https://github.com/alkanna/quarry/compare/v0.62.0...v0.62.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* a document opened under its row in the Shell results gets the full height, not the space of its row count ([#325](https://github.com/alkanna/quarry/issues/325)) ([7ebbed3](https://github.com/alkanna/quarry/commit/7ebbed39a298d0337c821a10f0f55d6aef21d366))
+
 ## [0.62.0](https://github.com/alkanna/quarry/compare/v0.61.0...v0.62.0) (2026-12-05)
 
 
