@@ -870,11 +870,9 @@ fn writes_settings(sql: &str) -> Option<String> {
     None
 }
 
-/// Why a PostgreSQL statement may not run for an agent because it changes a setting the connection sets when a session
-/// opens (`pinned`, from its Advanced tab). A tenant variable a row security policy reads is pinned so an agent works
-/// in that tenant only, and a SET would move it out, as would a function made to set it. RESET, set_config, pg_settings
-/// and Unicode-escaped names are refused for every connection by `never_for_agents`. A function body can still build
-/// the name from pieces, so the database role stays the real boundary.
+/// Why an agent's PostgreSQL statement may not run: it SETs a setting the connection pins, such as a tenant a row policy
+/// reads, or makes a function that names one. `never_for_agents` refuses RESET, set_config and pg_settings writes for
+/// every connection. A function body can still build the name from pieces, so the database role stays the boundary.
 pub fn changes_pinned(sql: &str, pinned: &[String]) -> Option<String> {
     if pinned.is_empty() {
         return None;

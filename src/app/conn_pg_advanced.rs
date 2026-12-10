@@ -239,8 +239,8 @@ fn session_rows(ui: &mut egui::Ui, f: &mut ConnForm, default_s: u64) {
     ui.add_space(10.0);
 }
 
-/// One line of the picker: the name in mono, what it does, and its group at the right edge. The description starts
-/// after the name when a long name or a larger text size passes its column, and is cut before the group.
+/// One line of the picker: name, description and group. The description moves past a name wider than its column and is
+/// cut before the group.
 fn pick_row(ui: &mut egui::Ui, name: &str, desc: &str, group: &str) -> egui::Response {
     side_row(ui, 26.0, 0.0, false, name, |p, rect| {
         let cy = rect.center().y;
@@ -285,7 +285,7 @@ fn picker(ui: &mut egui::Ui, f: &mut ConnForm) {
             caption(ui, "ALLOWED");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| small(ui, &format!("{} matching", matches.len()), FAINT()));
         });
-        // No inner scroll: the list grows the tab, which already scrolls, and the filter keeps it short.
+        // No inner scroll: the tab already scrolls, and the filter keeps the list short.
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             for d in &matches {

@@ -782,7 +782,6 @@ mod tests {
             assert!(is_refused(&pg_d(&sql(&format!("SELECT * FROM {t}")))), "{t}");
         }
         assert!(is_refused(&pg_d(&find("pg_catalog", "pg_settings"))), "a row tool on pg_settings");
-        // run_sql on a writable connection may not move a setting the connection pins.
         let pins = ["app.tenant_id".to_string()];
         let run = |s: &str, pinned| decide(Some(&p), LiveState { pinned, ..pg }, &Call::RunSql { conn: ConnRef::Id(1), db: None, sql: s.into() }, OpClass::RunScripts, &g, None, false);
         assert!(is_refused(&run("SET app.tenant_id = 'all'; SELECT * FROM orders", &pins)));
