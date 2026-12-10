@@ -139,9 +139,9 @@ pub(super) fn param_number(w: &str) -> Option<usize> {
 
 /// The name an identifier token spells, folded to lower case. A Unicode escape name cannot be decoded here
 /// (the escape character may be changed), so it comes back as a marker no list contains.
-const UNSURE: &str = "\0unicode escape";
+pub(crate) const UNSURE: &str = "\0unicode escape";
 
-fn ident(t: &Code) -> Option<String> {
+pub(crate) fn ident(t: &Code) -> Option<String> {
     match t.0 {
         Tok::Word => Some(t.1.to_ascii_lowercase()),
         Tok::Quoted if t.1.len() >= 2 && t.1.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("u&")) => Some(UNSURE.into()),

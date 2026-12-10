@@ -347,11 +347,15 @@ impl PgSession {
         self.settings
             .iter()
             .filter(|(n, _)| !own(n))
-            .map(|(n, v)| match n.split_once('.') {
-                _ if n == "search_path" => format!("SET LOCAL search_path = {v}"),
-                // A part may be a reserved word, such as app.user, which SET reads only quoted.
-                Some((prefix, rest)) => format!("SET LOCAL {}.{} = {}", Dialect::Postgres.quote_ident(prefix), Dialect::Postgres.quote_ident(rest), literal(v)),
-                None => format!("SET LOCAL {n} = {}", literal(v)),
+            .map(|(n, v)| {
+                if n == "search_path" {
+                    format!("SET LOCAL search_path = {v}")
+                } else if let Some((prefix, rest)) = n.split_once('.') {
+                    // A part may be a reserved word, such as app.user, which SET reads only quoted.
+                    format!("SET LOCAL {}.{} = {}", Dialect::Postgres.quote_ident(prefix), Dialect::Postgres.quote_ident(rest), literal(v))
+                } else {
+                    format!("SET LOCAL {n} = {}", literal(v))
+                }
             })
             .collect::<Vec<_>>()
             .join("; ")

@@ -250,9 +250,7 @@ fn pick_row(ui: &mut egui::Ui, name: &str, desc: &str, group: &str) -> egui::Res
         let g = p.layout_job(egui::text::LayoutJob::single_section(group.to_string(), ui_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0, 0.0)));
         let end = rect.right() - g.size().x - if group.is_empty() { 0.0 } else { 12.0 };
         galley_at(p, rect.right() - g.size().x, cy, g, FAINT());
-        let mut job = egui::text::LayoutJob::single_section(desc.to_string(), ui_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0, 0.0));
-        job.wrap = egui::text::TextWrapping::truncate_at_width((end - x).max(0.0));
-        galley_at(p, x, cy, p.layout_job(job), MUTED());
+        galley_at(p, x, cy, truncated(p, desc, ui_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0, 0.0).font_id, Color32::PLACEHOLDER, end - x), MUTED());
     })
 }
 

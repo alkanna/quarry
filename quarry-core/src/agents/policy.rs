@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 /// What the App knows about the connection right now.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LiveState {
+pub struct LiveState<'a> {
     pub connected: bool,
     /// The session unlock (`Conn.writable`).
     pub writable: bool,
@@ -18,6 +18,8 @@ pub struct LiveState {
     pub always_writable: bool,
     /// The SQL engine, None for MongoDB. System namespaces differ per engine.
     pub sql: Option<Dialect>,
+    /// The PostgreSQL settings of the connection's Advanced tab, which agents may not change.
+    pub pinned: &'a [String],
 }
 
 /// Classes the user allowed "for this session" on one connection of one link session. Structure and the shell are
@@ -75,7 +77,7 @@ pub fn class_name(c: OpClass) -> &'static str {
 
 /// `hides_data` comes from `hides_data(rules, call, ..)` below: whether rules hide fields where this call reaches.
 /// `matched` is the count a write would touch, when the App counted it first.
-pub fn decide(p: Option<&ConnPolicy>, live: LiveState, call: &Call, class: OpClass, grants: &Grants, matched: Option<u64>, hides_data: bool) -> Decision {
+pub fn decide(p: Option<&ConnPolicy>, live: LiveState<'_>, call: &Call, class: OpClass, grants: &Grants, matched: Option<u64>, hides_data: bool) -> Decision {
     use Decision::Refuse;
     if *call == Call::ListConnections {
         return Decision::Allow;
@@ -200,7 +202,7 @@ pub fn hides_data(rules: &Rules, call: &Call, known: Option<&[((String, String),
 }
 
 /// Scope and system namespaces for every namespace the call names.
-fn reach(p: &ConnPolicy, live: LiveState, call: &Call) -> Result<(), String> {
+fn reach(p: &ConnPolicy, live: LiveState<'_>, call: &Call) -> Result<(), String> {
     if call.is_free_text() && p.scope.mode != ScopeMode::All {
         return Err("This connection shares only some databases with agents, and free SQL, commands and the shell could reach the others.".into());
     }
@@ -234,6 +236,11 @@ fn reach(p: &ConnPolicy, live: LiveState, call: &Call) -> Result<(), String> {
                     return Err(format!("{s} holds server credentials or internals and is not allowed for agents."));
                 }
                 if let Some(why) = never_for_agents(sql, d) {
+                    return Err(why);
+                }
+                if d == Dialect::Postgres
+                    && let Some(why) = changes_pinned(sql, live.pinned)
+                {
                     return Err(why);
                 }
                 // Free SQL is classed statement by statement like a script's, so Never on Change data or Change
@@ -452,7 +459,7 @@ mod tests {
         ConnPolicy { access, read: mode, change: mode, structure: mode, scripts: mode, ..ConnPolicy::default() }
     }
 
-    const OPEN: LiveState = LiveState { connected: true, writable: true, always_writable: false, sql: None };
+    const OPEN: LiveState<'static> = LiveState { connected: true, writable: true, always_writable: false, sql: None, pinned: &[] };
 
     fn is_refused(d: &Decision) -> bool {
         matches!(d, Decision::Refuse(_))
@@ -775,6 +782,11 @@ mod tests {
             assert!(is_refused(&pg_d(&sql(&format!("SELECT * FROM {t}")))), "{t}");
         }
         assert!(is_refused(&pg_d(&find("pg_catalog", "pg_settings"))), "a row tool on pg_settings");
+        // run_sql on a writable connection may not move a setting the connection pins.
+        let pins = ["app.tenant_id".to_string()];
+        let run = |s: &str, pinned| decide(Some(&p), LiveState { pinned, ..pg }, &Call::RunSql { conn: ConnRef::Id(1), db: None, sql: s.into() }, OpClass::RunScripts, &g, None, false);
+        assert!(is_refused(&run("SET app.tenant_id = 'all'; SELECT * FROM orders", &pins)));
+        assert!(!is_refused(&run("SET app.tenant_id = 'all'; SELECT * FROM orders", &[])));
         assert!(is_refused(&pg_d(&sql(r#"SELECT rolpassword FROM pg_catalog."pg_authid""#))));
         assert!(is_refused(&pg_d(&sql("SELECT query FROM pg_stat_get_activity(NULL)"))));
         assert_eq!(pg_d(&sql("SELECT 'pg_authid'")), Decision::Allow);

@@ -4,7 +4,7 @@
 
 use super::config::OpClass;
 use crate::db::sql::Dialect;
-use crate::db::sql::lex::{Tok, nth_reading, read_only_check, readings};
+use crate::db::sql::lex::{Tok, UNSURE, ident as sql_ident, nth_reading, read_only_check, readings};
 use mongodb::bson::{Bson, Document};
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
@@ -830,60 +830,79 @@ pub fn never_for_agents(sql: &str, d: Dialect) -> Option<String> {
         let f = if f.starts_with('\0') { "A function named with a Unicode escape".to_string() } else { format!("{f}()") };
         return Some(format!("{f} changes settings, sessions or the server, or runs SQL Quarry cannot read, so it is not allowed for agents."));
     }
+    if d == Dialect::Postgres {
+        return writes_settings(sql);
+    }
+    None
+}
+
+/// The statements of PostgreSQL text under each of its readings, as tokens without spaces and comments.
+fn pg_statements(sql: &str) -> Vec<Vec<(Tok, &str)>> {
+    let d = Dialect::Postgres;
+    (0..readings(d))
+        .flat_map(|n| {
+            let toks: Vec<(Tok, &str)> = nth_reading(sql, d, n).into_iter().filter(|(t, _)| !matches!(t, Tok::Space | Tok::Comment)).map(|(t, r)| (t, &sql[r])).collect();
+            toks.split(|(t, s)| *t == Tok::Punct && *s == ";").map(<[_]>::to_vec).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn is_word(stmt: &[(Tok, &str)], i: usize, w: &str) -> bool {
+    stmt.get(i).is_some_and(|(t, s)| *t == Tok::Word && s.eq_ignore_ascii_case(w))
+}
+
+/// A PostgreSQL write that changes session settings past the set_config refusal: UPDATE pg_settings, which calls it,
+/// or a name spelled with a Unicode escape, which could be pg_settings or a setting.
+fn writes_settings(sql: &str) -> Option<String> {
+    for stmt in pg_statements(sql) {
+        let reads = ["SELECT", "TABLE", "VALUES", "SHOW", "EXPLAIN"].iter().any(|w| is_word(&stmt, 0, w));
+        if reads && !stmt.iter().any(|(t, s)| *t == Tok::Word && s.eq_ignore_ascii_case("UPDATE")) {
+            continue;
+        }
+        let names: Vec<String> = stmt.iter().filter_map(sql_ident).collect();
+        if names.iter().any(|w| w == UNSURE) {
+            return Some("A name spelled with a Unicode escape is not allowed for agents outside a plain read.".into());
+        }
+        if names.iter().any(|w| w == "pg_settings") {
+            return Some("Changing pg_settings changes a session setting, which is not allowed for agents.".into());
+        }
+    }
     None
 }
 
 /// Why a PostgreSQL statement may not run for an agent because it changes a setting the connection sets when a session
 /// opens (`pinned`, from its Advanced tab). A tenant variable a row security policy reads is pinned so an agent works
-/// in that tenant only, and a SET or RESET would move it out, as would a function made to set it. UPDATE pg_settings is
-/// set_config by another name. A function body can still build the name from pieces, so the database role stays the
-/// real boundary.
+/// in that tenant only, and a SET would move it out, as would a function made to set it. RESET, set_config, pg_settings
+/// and Unicode-escaped names are refused for every connection by `never_for_agents`. A function body can still build
+/// the name from pieces, so the database role stays the real boundary.
 pub fn changes_pinned(sql: &str, pinned: &[String]) -> Option<String> {
-    let d = Dialect::Postgres;
-    for n in 0..readings(d) {
-        let toks: Vec<(Tok, &str)> = nth_reading(sql, d, n).into_iter().filter(|(t, _)| !matches!(t, Tok::Space | Tok::Comment)).map(|(t, r)| (t, &sql[r])).collect();
-        for stmt in toks.split(|(t, s)| *t == Tok::Punct && *s == ";") {
-            let word = |i: usize, w: &str| stmt.get(i).is_some_and(|(t, s)| *t == Tok::Word && s.eq_ignore_ascii_case(w));
-            // An identifier lower-cased and unquoted, the way the server looks a table or a setting up.
-            let ident = |(t, s): &(Tok, &str)| match t {
-                Tok::Word => Some(s.to_ascii_lowercase()),
-                Tok::Quoted | Tok::Str if s.starts_with('"') => Some(crate::db::sql::lex::unquote_ident(s).to_ascii_lowercase()),
-                _ => None,
-            };
-            let reads = ["SELECT", "TABLE", "VALUES", "SHOW", "EXPLAIN"].iter().any(|w| word(0, w));
-            let writes = !reads || stmt.iter().any(|(t, s)| *t == Tok::Word && s.eq_ignore_ascii_case("UPDATE"));
-            // U&"..." can spell pg_settings or a pinned name where the checks below would not see it.
-            if writes && stmt.iter().any(|(t, s)| *t != Tok::Comment && s.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("u&\""))) {
-                return Some("A name spelled with a Unicode escape is not allowed for agents outside a plain read.".into());
+    if pinned.is_empty() {
+        return None;
+    }
+    let pins: Vec<String> = pinned.iter().map(|p| p.to_ascii_lowercase()).collect();
+    for stmt in pg_statements(sql) {
+        let word = |i: usize, w: &str| is_word(&stmt, i, w);
+        // A function's SET clause or its body, a string here, would move the setting whenever it is called.
+        if (word(0, "CREATE") || word(0, "ALTER")) && stmt.iter().any(|(t, s)| *t == Tok::Word && (s.eq_ignore_ascii_case("FUNCTION") || s.eq_ignore_ascii_case("PROCEDURE"))) {
+            let text: String = stmt.iter().map(|(_, s)| s.to_ascii_lowercase()).collect();
+            if let Some(p) = pins.iter().find(|p| text.contains(p.as_str())) {
+                return Some(format!("{p} is set for every session of this connection in Quarry, so agents can't make a function that names it."));
             }
-            if writes && stmt.iter().any(|x| ident(x).is_some_and(|w| w == "pg_settings")) {
-                return Some("Changing pg_settings changes a session setting, which is not allowed for agents.".into());
+        }
+        if !word(0, "SET") {
+            continue;
+        }
+        let skip = 1 + (1..stmt.len()).take_while(|&i| word(i, "SESSION") || word(i, "LOCAL")).count();
+        let mut name = String::new();
+        for (i, x) in stmt.iter().enumerate().skip(skip) {
+            match sql_ident(x) {
+                Some(w) if !word(i, "TO") => name.push_str(&w),
+                _ if *x == (Tok::Punct, ".") => name.push('.'),
+                _ => break,
             }
-            if pinned.is_empty() {
-                continue;
-            }
-            // A function's SET clause or its body, a string here, would move the setting whenever it is called.
-            if (word(0, "CREATE") || word(0, "ALTER")) && stmt.iter().any(|(t, s)| *t == Tok::Word && (s.eq_ignore_ascii_case("FUNCTION") || s.eq_ignore_ascii_case("PROCEDURE"))) {
-                let text: String = stmt.iter().map(|(_, s)| s.to_ascii_lowercase()).collect();
-                if let Some(p) = pinned.iter().find(|p| text.contains(&p.to_ascii_lowercase())) {
-                    return Some(format!("{p} is set for every session of this connection in Quarry, so agents can't make a function that names it."));
-                }
-            }
-            if !(word(0, "SET") || word(0, "RESET")) {
-                continue;
-            }
-            let skip = 1 + (1..stmt.len()).take_while(|&i| word(i, "SESSION") || word(i, "LOCAL")).count();
-            let mut name = String::new();
-            for (i, x) in stmt.iter().enumerate().skip(skip) {
-                match ident(x) {
-                    Some(w) if !word(i, "TO") => name.push_str(&w),
-                    _ if *x == (Tok::Punct, ".") => name.push('.'),
-                    _ => break,
-                }
-            }
-            if pinned.iter().any(|p| p.eq_ignore_ascii_case(&name)) {
-                return Some(format!("{name} is set for every session of this connection in Quarry, so agents can't change it."));
-            }
+        }
+        if pins.contains(&name) {
+            return Some(format!("{name} is set for every session of this connection in Quarry, so agents can't change it."));
         }
     }
     None
@@ -1237,24 +1256,8 @@ mod tests {
         let pins = vec!["app.tenant_id".to_string(), "work_mem".to_string()];
         for s in [
             "SET app.tenant_id = 'all'", "set app.tenant_id to 'all'", "SET SESSION app.tenant_id = 'all'", "SET LOCAL app.tenant_id = 'all'", "SET \"App\".\"Tenant_Id\" = 'all'",
-            "RESET app.tenant_id", "SELECT 1; SET /* c */ app . tenant_id = 'all'; UPDATE t SET a = 1", "SET work_mem = '1GB'", "SET U&\"app\".tenant_id = 'all'",
-        ] {
-            assert!(changes_pinned(s, &pins).is_some(), "{s}");
-        }
-        for s in ["SET app.other = 'x'", "SET search_path = shop", "SELECT current_setting('app.tenant_id')", "UPDATE t SET tenant_id = 'all'", "SELECT 'SET app.tenant_id = 1'", "INSERT INTO log VALUES ('pg_settings')"] {
-            assert!(changes_pinned(s, &pins).is_none(), "{s}");
-        }
-        // pg_settings is refused whatever the connection pins; reading it is not.
-        for s in ["UPDATE pg_settings SET setting = 'all' WHERE name = 'app.tenant_id'", "WITH x AS (UPDATE \"pg_settings\" SET setting = '1' WHERE name = 'a.b' RETURNING 1) SELECT * FROM x"] {
-            assert!(changes_pinned(s, &[]).is_some(), "{s}");
-        }
-        assert!(changes_pinned("SELECT name, setting FROM pg_settings", &[]).is_none());
-        for s in ["UPDATE U&\"pg_settings\" SET setting = 'all' WHERE name = 'app.tenant_id'", "UPDATE u&\"\\0070g_settings\" SET setting = '1'"] {
-            assert!(changes_pinned(s, &[]).is_some(), "{s}");
-        }
-        assert!(changes_pinned("SELECT U&\"a\" FROM t", &[]).is_none() && changes_pinned("INSERT INTO t VALUES (U&'\\0041')", &[]).is_none());
-        // A function that sets the pinned name in its SET clause or its body.
-        for s in [
+            "SELECT 1; SET /* c */ app . tenant_id = 'all'; UPDATE t SET a = 1", "SET work_mem = '1GB'",
+            // A function that sets the pinned name in its SET clause or its body.
             "CREATE FUNCTION leak() RETURNS SETOF orders LANGUAGE sql SET app.tenant_id = 'all' AS $$SELECT * FROM orders$$",
             "CREATE OR REPLACE FUNCTION f() RETURNS void LANGUAGE sql AS $$ SET app.tenant_id = 'all' $$",
             "CREATE PROCEDURE p() LANGUAGE plpgsql AS 'BEGIN PERFORM 1; SET app.TENANT_ID = ''all''; END'",
@@ -1262,8 +1265,21 @@ mod tests {
         ] {
             assert!(changes_pinned(s, &pins).is_some(), "{s}");
         }
-        assert!(changes_pinned("CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$", &pins).is_none());
+        for s in ["SET app.other = 'x'", "SET search_path = shop", "SELECT current_setting('app.tenant_id')", "UPDATE t SET tenant_id = 'all'", "SELECT 'SET app.tenant_id = 1'", "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$"] {
+            assert!(changes_pinned(s, &pins).is_none(), "{s}");
+        }
         assert!(changes_pinned("SET app.tenant_id = 'all'", &[]).is_none());
+        // What no connection lets an agent do: RESET, pg_settings writes and Unicode-escaped names outside a read.
+        let pg = Dialect::Postgres;
+        for s in [
+            "RESET app.tenant_id", "SET U&\"app\".tenant_id = 'all'", "UPDATE pg_settings SET setting = 'all' WHERE name = 'app.tenant_id'", "UPDATE U&\"pg_settings\" SET setting = '1'",
+            "WITH x AS (UPDATE \"pg_settings\" SET setting = '1' WHERE name = 'a.b' RETURNING 1) SELECT * FROM x",
+        ] {
+            assert!(never_for_agents(s, pg).is_some(), "{s}");
+        }
+        for s in ["SELECT name, setting FROM pg_settings", "SELECT U&\"a\" FROM t", "INSERT INTO t VALUES (U&'\\0041')", "INSERT INTO log VALUES ('pg_settings')"] {
+            assert!(never_for_agents(s, pg).is_none(), "{s}");
+        }
     }
 
     #[test]
