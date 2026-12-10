@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.63.0](https://github.com/alkanna/quarry/compare/v0.62.1...v0.63.0) (2026-12-10)
+
+
+### Features
+
+* PostgreSQL custom session variables, with agents kept off pinned settings ([#328](https://github.com/alkanna/quarry/issues/328)) ([7531151](https://github.com/alkanna/quarry/commit/75311517b105319cc4aa3dff79c40856816c9b16))
+
 ## [0.62.1](https://github.com/alkanna/quarry/compare/v0.62.0...v0.62.1) (2026-12-09)
 
 
