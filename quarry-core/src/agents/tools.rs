@@ -835,7 +835,9 @@ pub fn never_for_agents(sql: &str, d: Dialect) -> Option<String> {
 
 /// Why a PostgreSQL statement may not run for an agent because it changes a setting the connection sets when a session
 /// opens (`pinned`, from its Advanced tab). A tenant variable a row security policy reads is pinned so an agent works
-/// in that tenant only, and a SET or RESET would move it out. UPDATE pg_settings is set_config by another name.
+/// in that tenant only, and a SET or RESET would move it out, as would a function made to set it. UPDATE pg_settings is
+/// set_config by another name. A function body can still build the name from pieces, so the database role stays the
+/// real boundary.
 pub fn changes_pinned(sql: &str, pinned: &[String]) -> Option<String> {
     let d = Dialect::Postgres;
     for n in 0..readings(d) {
@@ -849,18 +851,30 @@ pub fn changes_pinned(sql: &str, pinned: &[String]) -> Option<String> {
                 _ => None,
             };
             let reads = ["SELECT", "TABLE", "VALUES", "SHOW", "EXPLAIN"].iter().any(|w| word(0, w));
-            if stmt.iter().any(|x| ident(x).is_some_and(|w| w == "pg_settings")) && (!reads || stmt.iter().any(|(t, s)| *t == Tok::Word && s.eq_ignore_ascii_case("UPDATE"))) {
+            let writes = !reads || stmt.iter().any(|(t, s)| *t == Tok::Word && s.eq_ignore_ascii_case("UPDATE"));
+            // U&"..." can spell pg_settings or a pinned name where the checks below would not see it.
+            if writes && stmt.iter().any(|(t, s)| *t != Tok::Comment && s.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("u&\""))) {
+                return Some("A name spelled with a Unicode escape is not allowed for agents outside a plain read.".into());
+            }
+            if writes && stmt.iter().any(|x| ident(x).is_some_and(|w| w == "pg_settings")) {
                 return Some("Changing pg_settings changes a session setting, which is not allowed for agents.".into());
             }
-            if pinned.is_empty() || !(word(0, "SET") || word(0, "RESET")) {
+            if pinned.is_empty() {
+                continue;
+            }
+            // A function's SET clause or its body, a string here, would move the setting whenever it is called.
+            if (word(0, "CREATE") || word(0, "ALTER")) && stmt.iter().any(|(t, s)| *t == Tok::Word && (s.eq_ignore_ascii_case("FUNCTION") || s.eq_ignore_ascii_case("PROCEDURE"))) {
+                let text: String = stmt.iter().map(|(_, s)| s.to_ascii_lowercase()).collect();
+                if let Some(p) = pinned.iter().find(|p| text.contains(&p.to_ascii_lowercase())) {
+                    return Some(format!("{p} is set for every session of this connection in Quarry, so agents can't make a function that names it."));
+                }
+            }
+            if !(word(0, "SET") || word(0, "RESET")) {
                 continue;
             }
             let skip = 1 + (1..stmt.len()).take_while(|&i| word(i, "SESSION") || word(i, "LOCAL")).count();
             let mut name = String::new();
             for (i, x) in stmt.iter().enumerate().skip(skip) {
-                if x.1.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("u&")) {
-                    return Some("A setting named with a Unicode escape is not allowed for agents on a connection that sets session settings.".into());
-                }
                 match ident(x) {
                     Some(w) if !word(i, "TO") => name.push_str(&w),
                     _ if *x == (Tok::Punct, ".") => name.push('.'),
@@ -1235,6 +1249,20 @@ mod tests {
             assert!(changes_pinned(s, &[]).is_some(), "{s}");
         }
         assert!(changes_pinned("SELECT name, setting FROM pg_settings", &[]).is_none());
+        for s in ["UPDATE U&\"pg_settings\" SET setting = 'all' WHERE name = 'app.tenant_id'", "UPDATE u&\"\\0070g_settings\" SET setting = '1'"] {
+            assert!(changes_pinned(s, &[]).is_some(), "{s}");
+        }
+        assert!(changes_pinned("SELECT U&\"a\" FROM t", &[]).is_none() && changes_pinned("INSERT INTO t VALUES (U&'\\0041')", &[]).is_none());
+        // A function that sets the pinned name in its SET clause or its body.
+        for s in [
+            "CREATE FUNCTION leak() RETURNS SETOF orders LANGUAGE sql SET app.tenant_id = 'all' AS $$SELECT * FROM orders$$",
+            "CREATE OR REPLACE FUNCTION f() RETURNS void LANGUAGE sql AS $$ SET app.tenant_id = 'all' $$",
+            "CREATE PROCEDURE p() LANGUAGE plpgsql AS 'BEGIN PERFORM 1; SET app.TENANT_ID = ''all''; END'",
+            "ALTER FUNCTION f() SET app.tenant_id = 'all'",
+        ] {
+            assert!(changes_pinned(s, &pins).is_some(), "{s}");
+        }
+        assert!(changes_pinned("CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$", &pins).is_none());
         assert!(changes_pinned("SET app.tenant_id = 'all'", &[]).is_none());
     }
 

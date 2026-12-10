@@ -341,7 +341,8 @@ fn system(sql: Option<Dialect>, t: &Target) -> Result<(), String> {
     let coll = t.coll.as_deref().unwrap_or("");
     let bad = match sql {
         None => matches!(t.db.as_str(), "local" | "config") || (coll.starts_with("system.") && coll != "system.views"),
-        Some(Dialect::Postgres) => PG_SYSTEM.contains(&coll.to_ascii_lowercase().as_str()),
+        // A row tool writing pg_settings would change a session setting, as set_config does.
+        Some(Dialect::Postgres) => PG_SYSTEM.contains(&coll.to_ascii_lowercase().as_str()) || coll.eq_ignore_ascii_case("pg_settings"),
         Some(_) => MY_SYSTEM.contains(&t.db.to_ascii_lowercase().as_str()),
     };
     if bad { Err(format!("{} holds server credentials or internals and is not allowed for agents.", show(t))) } else { Ok(()) }
@@ -773,6 +774,7 @@ mod tests {
             assert!(is_refused(&pg_d(&find("pg_catalog", t))), "{t}");
             assert!(is_refused(&pg_d(&sql(&format!("SELECT * FROM {t}")))), "{t}");
         }
+        assert!(is_refused(&pg_d(&find("pg_catalog", "pg_settings"))), "a row tool on pg_settings");
         assert!(is_refused(&pg_d(&sql(r#"SELECT rolpassword FROM pg_catalog."pg_authid""#))));
         assert!(is_refused(&pg_d(&sql("SELECT query FROM pg_stat_get_activity(NULL)"))));
         assert_eq!(pg_d(&sql("SELECT 'pg_authid'")), Decision::Allow);
