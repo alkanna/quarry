@@ -239,25 +239,20 @@ fn session_rows(ui: &mut egui::Ui, f: &mut ConnForm, default_s: u64) {
     ui.add_space(10.0);
 }
 
-/// One line of the picker: the name in mono, what it does, and its group at the right edge.
-fn pick_row(ui: &mut egui::Ui, d: &adv::Def) -> egui::Response {
-    side_row(ui, 26.0, 0.0, false, d.name, |p, rect| {
-        let name = p.layout_job(egui::text::LayoutJob::single_section(d.name.to_string(), mono_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0)));
-        galley_at(p, rect.left(), rect.center().y, name, BRIGHT());
-        let desc = p.layout_job(egui::text::LayoutJob::single_section(d.desc.to_string(), ui_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0, 0.0)));
-        galley_at(p, rect.left() + 250.0, rect.center().y, desc, MUTED());
-        let grp = p.layout_job(egui::text::LayoutJob::single_section(d.group.label().to_string(), ui_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0, 0.0)));
-        galley_at(p, rect.right() - grp.size().x, rect.center().y, grp, FAINT());
-    })
-}
-
-/// The picker's line for a custom variable typed in the filter.
-fn custom_row(ui: &mut egui::Ui, name: &str) -> egui::Response {
+/// One line of the picker: the name in mono, what it does, and its group at the right edge. The description starts
+/// after the name when a long name or a larger text size passes its column, and is cut before the group.
+fn pick_row(ui: &mut egui::Ui, name: &str, desc: &str, group: &str) -> egui::Response {
     side_row(ui, 26.0, 0.0, false, name, |p, rect| {
+        let cy = rect.center().y;
         let n = p.layout_job(egui::text::LayoutJob::single_section(name.to_string(), mono_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0)));
-        galley_at(p, rect.left(), rect.center().y, n, BRIGHT());
-        let desc = p.layout_job(egui::text::LayoutJob::single_section(adv::CUSTOM_DESC.to_string(), ui_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0, 0.0)));
-        galley_at(p, rect.left() + 250.0, rect.center().y, desc, MUTED());
+        let x = (rect.left() + 250.0).max(rect.left() + n.size().x + 12.0);
+        galley_at(p, rect.left(), cy, n, BRIGHT());
+        let g = p.layout_job(egui::text::LayoutJob::single_section(group.to_string(), ui_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0, 0.0)));
+        let end = rect.right() - g.size().x - if group.is_empty() { 0.0 } else { 12.0 };
+        galley_at(p, rect.right() - g.size().x, cy, g, FAINT());
+        let mut job = egui::text::LayoutJob::single_section(desc.to_string(), ui_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0, 0.0));
+        job.wrap = egui::text::TextWrapping::truncate_at_width((end - x).max(0.0));
+        galley_at(p, x, cy, p.layout_job(job), MUTED());
     })
 }
 
@@ -292,21 +287,23 @@ fn picker(ui: &mut egui::Ui, f: &mut ConnForm) {
             caption(ui, "ALLOWED");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| small(ui, &format!("{} matching", matches.len()), FAINT()));
         });
-        egui::ScrollArea::vertical().max_height(190.0).id_salt("pg-picker").show(ui, |ui| {
+        // No inner scroll: the list grows the tab, which already scrolls, and the filter keeps it short.
+        ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             for d in &matches {
-                if pick_row(ui, d).clicked() {
+                if pick_row(ui, d.name, d.desc, d.group.label()).clicked() {
                     chosen = Some(d.name.to_string());
                 }
             }
-            if matches.is_empty() {
-                small(ui, "Nothing allowed matches. A setting that is not listed is never sent.", FAINT());
-            }
         });
-        if adv::custom_name(&q) && adv::def(&q).is_none() && !present(&q) {
+        let custom = adv::custom_name(&q) && adv::def(&q).is_none() && !present(&q);
+        if matches.is_empty() && !custom {
+            small(ui, "Nothing allowed matches. A setting that is not listed is never sent.", FAINT());
+        }
+        if custom {
             ui.add_space(6.0);
             caption(ui, "CUSTOM VARIABLE");
-            if custom_row(ui, &q).clicked() {
+            if pick_row(ui, &q, adv::CUSTOM_DESC, "").clicked() {
                 chosen = Some(q.clone());
             }
             small(ui, "A name with a dot, such as myapp.scope, is a variable of your own: the server keeps it for the session and acts on nothing.", FAINT());
