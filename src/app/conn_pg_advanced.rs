@@ -1,5 +1,5 @@
 //! The Advanced tab of the connection form on PostgreSQL: the search_path list, the session settings (rows from an
-//! allow-list, added through a picker) and the connection timeouts. What is allowed and how values are written is in
+//! allow-list or custom variables, added through a picker) and the connection timeouts. What is allowed and how values are written is in
 //! `db::sql::pg::advanced`; this file only draws it and edits the form's copy.
 
 use super::conn_form::{note_row, secs_field};
@@ -187,6 +187,7 @@ fn hint_of(name: &str, def: Option<&adv::Def>, default_s: u64) -> String {
         "statement_timeout" => format!("empty follows Settings ({default_s} s); a value here wins"),
         "lock_timeout" => "reads and queries only; edits and imports keep 10s, structure and trigger changes 3s".into(),
         "application_name" => "shown in pg_stat_activity".into(),
+        _ if def.is_none() && adv::custom_name(name) => adv::CUSTOM_DESC.into(),
         _ => def.map(|d| d.desc.to_string()).unwrap_or_default(),
     }
 }
@@ -250,6 +251,16 @@ fn pick_row(ui: &mut egui::Ui, d: &adv::Def) -> egui::Response {
     })
 }
 
+/// The picker's line for a custom variable typed in the filter.
+fn custom_row(ui: &mut egui::Ui, name: &str) -> egui::Response {
+    side_row(ui, 26.0, 0.0, false, name, |p, rect| {
+        let n = p.layout_job(egui::text::LayoutJob::single_section(name.to_string(), mono_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0)));
+        galley_at(p, rect.left(), rect.center().y, n, BRIGHT());
+        let desc = p.layout_job(egui::text::LayoutJob::single_section(adv::CUSTOM_DESC.to_string(), ui_fmt(TXT_SMALL, Color32::PLACEHOLDER, 400.0, 0.0)));
+        galley_at(p, rect.left() + 250.0, rect.center().y, desc, MUTED());
+    })
+}
+
 fn picker(ui: &mut egui::Ui, f: &mut ConnForm) {
     let Some(mut filter) = f.pg_picker.take() else {
         if add_chip(ui, "setting").clicked() {
@@ -258,7 +269,7 @@ fn picker(ui: &mut egui::Ui, f: &mut ConnForm) {
         return;
     };
     let mut close = false;
-    let mut chosen: Option<&'static str> = None;
+    let mut chosen: Option<String> = None;
     egui::Frame::new().fill(BG()).stroke(Stroke::new(1.0, PRIMARY())).corner_radius(R_MD).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -285,13 +296,21 @@ fn picker(ui: &mut egui::Ui, f: &mut ConnForm) {
             ui.spacing_mut().item_spacing.y = 1.0;
             for d in &matches {
                 if pick_row(ui, d).clicked() {
-                    chosen = Some(d.name);
+                    chosen = Some(d.name.to_string());
                 }
             }
             if matches.is_empty() {
                 small(ui, "Nothing allowed matches. A setting that is not listed is never sent.", FAINT());
             }
         });
+        if adv::custom_name(&q) && adv::def(&q).is_none() && !present(&q) {
+            ui.add_space(6.0);
+            caption(ui, "CUSTOM VARIABLE");
+            if custom_row(ui, &q).clicked() {
+                chosen = Some(q.clone());
+            }
+            small(ui, "A name with a dot, such as myapp.scope, is a variable of your own: the server keeps it for the session and acts on nothing.", FAINT());
+        }
         let kept: Vec<&(&str, &str)> = adv::KEPT.iter().zip(kept_low).filter(|(_, low)| low.iter().any(|s| hit(s))).map(|(k, _)| k).collect();
         if !kept.is_empty() {
             ui.add_space(6.0);
@@ -309,7 +328,7 @@ fn picker(ui: &mut egui::Ui, f: &mut ConnForm) {
         }
     });
     if let Some(name) = chosen {
-        f.pg_rows.push((name.to_string(), String::new()));
+        f.pg_rows.push((name, String::new()));
         close = true;
     }
     if !close {

@@ -1,5 +1,6 @@
 //! The Advanced tab of a PostgreSQL connection: session settings every pooled connection starts with. Names come only
-//! from the allow-list below and values are checked for shape here and by the server on Test. Nothing the user types is
+//! from the allow-list below, or are custom variables (`custom_name`), and values are checked for shape here and by the
+//! server on Test. Nothing the user types is
 //! ever a setting name or SQL: a value is bound to `set_config` on a direct connection and written as a quoted literal
 //! in the SET LOCAL a pooler needs, and a value that holds a backslash or a control character is refused.
 
@@ -139,6 +140,17 @@ pub(in crate::db::sql) fn kept_reason(name: &str) -> Option<&'static str> {
     KEPT.iter().find(|(n, _)| n.eq_ignore_ascii_case(name.trim())).map(|(_, r)| *r)
 }
 
+/// A custom variable, `<prefix>.<name>`, which the server keeps for the session without acting on it, such as a value
+/// a row security policy reads with current_setting. Every built-in setting, the kept ones among them, has a name
+/// without a dot, so none of them passes. Each part is a lower case identifier, which a SET LOCAL writes quoted.
+pub fn custom_name(name: &str) -> bool {
+    let ident = |s: &str| s.len() <= 63 && s.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    matches!(name.split_once('.'), Some((prefix, rest)) if ident(prefix) && ident(rest))
+}
+
+/// What the form says a custom variable is, under its row and in the picker.
+pub const CUSTOM_DESC: &str = "Custom variable, read with current_setting";
+
 /// The shape message of a value, as the form words it under the row.
 fn shape(kind: Kind) -> String {
     match kind {
@@ -168,20 +180,24 @@ fn with_unit(v: &str, units: &[&str]) -> bool {
 /// Checks that a value has the shape of its setting. Every value is also free of what could break out of a quoted
 /// literal, so the SET LOCAL a pooler needs can be written safely whatever the setting.
 pub fn check_value(name: &str, value: &str) -> Result<(), String> {
-    let Some(def) = def(name) else {
-        return Err(match kept_reason(name) {
-            Some(why) => format!("{name} is kept by Quarry: {why}"),
-            None => format!("{name} is not a setting Quarry offers"),
-        });
+    let (label, kind) = match def(name) {
+        Some(d) => (d.name, d.kind),
+        None if custom_name(name.trim()) => (name.trim(), Kind::Text),
+        None => {
+            return Err(match kept_reason(name) {
+                Some(why) => format!("{name} is kept by Quarry: {why}"),
+                None => format!("{name} is not a setting Quarry offers"),
+            })
+        }
     };
     let v = value.trim();
     if v.is_empty() {
-        return Err(format!("{}: enter a value or remove the row", def.name));
+        return Err(format!("{label}: enter a value or remove the row"));
     }
     if v.len() > 128 || v.chars().any(|c| c.is_control() || c == '\\') {
-        return Err(format!("{}: the value is too long or holds a backslash or a control character", def.name));
+        return Err(format!("{label}: the value is too long or holds a backslash or a control character"));
     }
-    let ok = match def.kind {
+    let ok = match kind {
         Kind::Bool => ["on", "off", "true", "false", "yes", "no", "1", "0"].iter().any(|b| v.eq_ignore_ascii_case(b)),
         Kind::Int(lo, hi) => v.parse::<i64>().is_ok_and(|n| (lo..=hi).contains(&n)),
         Kind::Real => number(v),
@@ -190,7 +206,7 @@ pub fn check_value(name: &str, value: &str) -> Result<(), String> {
         Kind::Name => v.len() <= 64 && v.chars().all(|c| c.is_ascii_alphanumeric() || "._@-".contains(c)),
         Kind::Text => v.len() <= 63 && v.chars().all(|c| (' '..='~').contains(&c)),
     };
-    if ok { Ok(()) } else { Err(format!("{}: {}", def.name, shape(def.kind))) }
+    if ok { Ok(()) } else { Err(format!("{label}: {}", shape(kind))) }
 }
 
 /// The zone text of a Custom choice: a name or an offset the server then validates.
@@ -302,7 +318,7 @@ impl PgSession {
         }
         for (name, value) in &adv.pg_settings {
             check_value(name, value)?;
-            let canon = def(name).map_or(name.as_str(), |d| d.name);
+            let canon = def(name).map_or(name.trim(), |d| d.name);
             if settings.iter().any(|(n, _)| n.eq_ignore_ascii_case(canon)) {
                 return Err(format!("{canon} appears twice"));
             }
@@ -331,7 +347,12 @@ impl PgSession {
         self.settings
             .iter()
             .filter(|(n, _)| !own(n))
-            .map(|(n, v)| if n == "search_path" { format!("SET LOCAL search_path = {v}") } else { format!("SET LOCAL {n} = {}", literal(v)) })
+            .map(|(n, v)| match n.split_once('.') {
+                _ if n == "search_path" => format!("SET LOCAL search_path = {v}"),
+                // A part may be a reserved word, such as app.user, which SET reads only quoted.
+                Some((prefix, rest)) => format!("SET LOCAL {}.{} = {}", Dialect::Postgres.quote_ident(prefix), Dialect::Postgres.quote_ident(rest), literal(v)),
+                None => format!("SET LOCAL {n} = {}", literal(v)),
+            })
             .collect::<Vec<_>>()
             .join("; ")
     }
@@ -373,6 +394,32 @@ mod tests {
         assert!(check_value("search_path", "x").is_err());
         assert!(check_value("work_mem; DROP TABLE t", "1").is_err());
         assert!(check_value("wal_level", "minimal").unwrap_err().contains("not a setting Quarry offers"));
+    }
+
+    #[test]
+    fn a_custom_variable_is_a_lower_case_prefix_and_name() {
+        for n in ["myapp.scope", "myapp.current_user", "_x.y_1", "app.user"] {
+            assert!(custom_name(n), "{n}");
+            check_value(n, "blue").unwrap_or_else(|x| panic!("{n}: {x}"));
+        }
+        // The kept settings and the allow-list have no dot, so a custom name is never one of them.
+        for n in ["default_transaction_read_only", "role", "work_mem", "app", "MyApp.Scope", "app.", ".scope", "a.b.c", "myapp.sco-pe", "myapp.sco pe", "app.t;DROP TABLE x", "app.\"t\"", "1app.t", "app.t\u{e9}"] {
+            assert!(!custom_name(n), "{n}");
+        }
+        assert!(check_value("MyApp.Scope", "blue").unwrap_err().contains("not a setting Quarry offers"));
+        assert_eq!(check_value("myapp.scope", " ").unwrap_err(), "myapp.scope: enter a value or remove the row");
+        assert!(check_value("myapp.scope", "a\\b").is_err() && check_value("myapp.scope", "a\nb").is_err());
+        assert!(!custom_name(&format!("app.{}", "x".repeat(64))) && custom_name(&format!("app.{}", "x".repeat(63))));
+    }
+
+    #[test]
+    fn a_custom_variable_is_kept_as_typed_and_quoted_in_set_local() {
+        let adv = Advanced { pg_settings: vec![(" myapp.scope ".into(), "o'brien".into()), ("app.user".into(), "me".into())], ..Default::default() };
+        let s = PgSession::new(&adv, None).unwrap();
+        assert_eq!(s.settings, [("myapp.scope".to_string(), "o'brien".to_string()), ("app.user".to_string(), "me".to_string())]);
+        assert_eq!(s.locals(false), "SET LOCAL \"myapp\".\"scope\" = 'o''brien'; SET LOCAL \"app\".\"user\" = 'me'");
+        let twice = Advanced { pg_settings: vec![("app.t".into(), "a".into()), ("app.t".into(), "b".into())], ..Default::default() };
+        assert_eq!(PgSession::new(&twice, None).unwrap_err(), "app.t appears twice");
     }
 
     #[test]
