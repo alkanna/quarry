@@ -107,6 +107,8 @@ fn the_picker_offers_a_custom_variable_only_for_a_name_with_a_dot() {
     ui.click("Add setting");
     ui.fill("Setting filter", "scope");
     assert!(ui.h.query_by_label("CUSTOM VARIABLE").is_none(), "a name without a dot was offered as a custom variable");
+    // fill types after what is there, so the filter is emptied first.
+    form(ui.h.state_mut()).pg_picker.as_mut().unwrap().clear();
     ui.fill("Setting filter", "MyApp.Scope");
     ui.show("CUSTOM VARIABLE");
     ui.click("myapp.scope");
