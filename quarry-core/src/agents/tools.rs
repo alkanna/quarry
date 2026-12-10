@@ -833,6 +833,48 @@ pub fn never_for_agents(sql: &str, d: Dialect) -> Option<String> {
     None
 }
 
+/// Why a PostgreSQL statement may not run for an agent because it changes a setting the connection sets when a session
+/// opens (`pinned`, from its Advanced tab). A tenant variable a row security policy reads is pinned so an agent works
+/// in that tenant only, and a SET or RESET would move it out. UPDATE pg_settings is set_config by another name.
+pub fn changes_pinned(sql: &str, pinned: &[String]) -> Option<String> {
+    let d = Dialect::Postgres;
+    for n in 0..readings(d) {
+        let toks: Vec<(Tok, &str)> = nth_reading(sql, d, n).into_iter().filter(|(t, _)| !matches!(t, Tok::Space | Tok::Comment)).map(|(t, r)| (t, &sql[r])).collect();
+        for stmt in toks.split(|(t, s)| *t == Tok::Punct && *s == ";") {
+            let word = |i: usize, w: &str| stmt.get(i).is_some_and(|(t, s)| *t == Tok::Word && s.eq_ignore_ascii_case(w));
+            // An identifier lower-cased and unquoted, the way the server looks a table or a setting up.
+            let ident = |(t, s): &(Tok, &str)| match t {
+                Tok::Word => Some(s.to_ascii_lowercase()),
+                Tok::Quoted | Tok::Str if s.starts_with('"') => Some(crate::db::sql::lex::unquote_ident(s).to_ascii_lowercase()),
+                _ => None,
+            };
+            let reads = ["SELECT", "TABLE", "VALUES", "SHOW", "EXPLAIN"].iter().any(|w| word(0, w));
+            if stmt.iter().any(|x| ident(x).is_some_and(|w| w == "pg_settings")) && (!reads || stmt.iter().any(|(t, s)| *t == Tok::Word && s.eq_ignore_ascii_case("UPDATE"))) {
+                return Some("Changing pg_settings changes a session setting, which is not allowed for agents.".into());
+            }
+            if pinned.is_empty() || !(word(0, "SET") || word(0, "RESET")) {
+                continue;
+            }
+            let skip = 1 + (1..stmt.len()).take_while(|&i| word(i, "SESSION") || word(i, "LOCAL")).count();
+            let mut name = String::new();
+            for (i, x) in stmt.iter().enumerate().skip(skip) {
+                if x.1.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("u&")) {
+                    return Some("A setting named with a Unicode escape is not allowed for agents on a connection that sets session settings.".into());
+                }
+                match ident(x) {
+                    Some(w) if !word(i, "TO") => name.push_str(&w),
+                    _ if *x == (Tok::Punct, ".") => name.push('.'),
+                    _ => break,
+                }
+            }
+            if pinned.iter().any(|p| p.eq_ignore_ascii_case(&name)) {
+                return Some(format!("{name} is set for every session of this connection in Quarry, so agents can't change it."));
+            }
+        }
+    }
+    None
+}
+
 /// A locking read (FOR UPDATE, FOR SHARE, FOR NO KEY UPDATE, FOR KEY SHARE, LOCK IN SHARE MODE) under any reading. It
 /// writes nothing, but holds row locks other sessions wait on.
 pub fn locks_rows(sql: &str, d: Dialect) -> bool {
@@ -1174,6 +1216,26 @@ mod tests {
             assert!(never(s, pg).is_none(), "{s}");
         }
         assert!(calls_procedure("CALL refresh()", pg) && calls_procedure("/*!50000 CALL refresh() */", my) && !calls_procedure("SELECT 'CALL x'", my));
+    }
+
+    #[test]
+    fn an_agent_cannot_change_a_setting_the_connection_pins() {
+        let pins = vec!["app.tenant_id".to_string(), "work_mem".to_string()];
+        for s in [
+            "SET app.tenant_id = 'all'", "set app.tenant_id to 'all'", "SET SESSION app.tenant_id = 'all'", "SET LOCAL app.tenant_id = 'all'", "SET \"App\".\"Tenant_Id\" = 'all'",
+            "RESET app.tenant_id", "SELECT 1; SET /* c */ app . tenant_id = 'all'; UPDATE t SET a = 1", "SET work_mem = '1GB'", "SET U&\"app\".tenant_id = 'all'",
+        ] {
+            assert!(changes_pinned(s, &pins).is_some(), "{s}");
+        }
+        for s in ["SET app.other = 'x'", "SET search_path = shop", "SELECT current_setting('app.tenant_id')", "UPDATE t SET tenant_id = 'all'", "SELECT 'SET app.tenant_id = 1'", "INSERT INTO log VALUES ('pg_settings')"] {
+            assert!(changes_pinned(s, &pins).is_none(), "{s}");
+        }
+        // pg_settings is refused whatever the connection pins; reading it is not.
+        for s in ["UPDATE pg_settings SET setting = 'all' WHERE name = 'app.tenant_id'", "WITH x AS (UPDATE \"pg_settings\" SET setting = '1' WHERE name = 'a.b' RETURNING 1) SELECT * FROM x"] {
+            assert!(changes_pinned(s, &[]).is_some(), "{s}");
+        }
+        assert!(changes_pinned("SELECT name, setting FROM pg_settings", &[]).is_none());
+        assert!(changes_pinned("SET app.tenant_id = 'all'", &[]).is_none());
     }
 
     #[test]
