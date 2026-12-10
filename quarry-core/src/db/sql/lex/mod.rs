@@ -7,6 +7,7 @@ use std::ops::Range;
 mod pg;
 pub(super) use pg::dollar_quote;
 pub use pg::{refused_call, refused_calls};
+pub(crate) use pg::{UNSURE, ident};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tok {

@@ -978,8 +978,8 @@ mod tests {
         }
     }
 
-    const ALLOW_ALL: crate::agents::policy::ShellSql = crate::agents::policy::ShellSql { change: crate::agents::config::Mode::Allow, structure: crate::agents::config::Mode::Allow };
-    const NO_STRUCTURE: crate::agents::policy::ShellSql = crate::agents::policy::ShellSql { change: crate::agents::config::Mode::Allow, structure: crate::agents::config::Mode::Never };
+    const ALLOW_ALL: crate::agents::policy::ShellSql = crate::agents::policy::ShellSql { change: crate::agents::config::Mode::Allow, structure: crate::agents::config::Mode::Allow, pinned: Vec::new() };
+    const NO_STRUCTURE: crate::agents::policy::ShellSql = crate::agents::policy::ShellSql { change: crate::agents::config::Mode::Allow, structure: crate::agents::config::Mode::Never, pinned: Vec::new() };
 
     /// Write paths of a SQL script that both engines have: the sql tag, the table helpers, several statements in one text.
     const SHARED_WRITES: [(&str, &str); 12] = [

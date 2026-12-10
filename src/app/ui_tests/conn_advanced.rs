@@ -54,6 +54,9 @@ fn run(var: &str) {
     ui.show("jit: Expected on or off");
     ui.click("Remove jit");
 
+    // A custom variable is not on the list: typed in the filter, it is offered on its own and sent like the others.
+    add_setting(&mut ui, "myapp.scope", "blue");
+
     // The search_path list: reset it to "$user", public, drop the first, add one schema, then move it to the top.
     ui.click("Reset to \"$user\", public");
     ui.click("Remove $user");
@@ -66,7 +69,7 @@ fn run(var: &str) {
     ui.click("Save and connect");
     ui.wait("the form to close", |a| a.modal.is_none());
     let saved = ui.app().conn(CONN).unwrap().meta.advanced.clone();
-    assert_eq!(saved.pg_settings, [("work_mem".to_string(), "9MB".to_string())], "{var}");
+    assert_eq!(saved.pg_settings, [("work_mem".to_string(), "9MB".to_string()), ("myapp.scope".to_string(), "blue".to_string())], "{var}");
     assert_eq!(saved.search_path, ["adv_ui2", "public"], "{var}");
 
     // Reconnecting uses the saved settings; the session answers with them.
@@ -87,6 +90,7 @@ fn run(var: &str) {
         }
     };
     assert_eq!(read("SELECT current_setting('work_mem') AS v"), "9MB", "{var}");
+    assert_eq!(read("SELECT current_setting('myapp.scope') AS v"), "blue", "{var}");
     assert_eq!(read("SELECT current_setting('search_path') AS v").replace('"', ""), "adv_ui2, public", "{var}");
 }
 
@@ -95,6 +99,22 @@ fn the_postgres_advanced_tab_adds_a_setting_shows_a_refusal_reorders_the_path_an
     for var in PG_ENVS.into_iter().chain([PGBOUNCER_ENV]) {
         run(var);
     }
+}
+
+#[test]
+fn the_picker_offers_a_custom_variable_only_for_a_name_with_a_dot() {
+    let Some(mut ui) = demo_ui(path_form) else { return };
+    ui.click("Add setting");
+    ui.fill("Setting filter", "scope");
+    assert!(ui.h.query_by_label("CUSTOM VARIABLE").is_none(), "a name without a dot was offered as a custom variable");
+    // fill types after what is there, so the filter is emptied first.
+    form(ui.h.state_mut()).pg_picker.as_mut().unwrap().clear();
+    ui.fill("Setting filter", "MyApp.Scope");
+    ui.show("CUSTOM VARIABLE");
+    ui.click("myapp.scope");
+    ui.fill("myapp.scope value", "blue");
+    assert_eq!(form(ui.h.state_mut()).pg_rows.last(), Some(&("myapp.scope".to_string(), "blue".to_string())));
+    ui.show("Custom variable, read with current_setting");
 }
 
 /// The PostgreSQL form on its Advanced tab, offline, with three schemas in the search path.

@@ -39,6 +39,11 @@ pub const DENIED: &str = "The user denied this in Quarry.";
 pub const NO_ANSWER: &str = "No answer in Quarry within 50 s.";
 const CLOSED: &str = "The connection closed before the call could run. Open it in Quarry, then try again.";
 
+/// The PostgreSQL settings a connection sets when a session opens, which agents may not change.
+fn pinned(c: &Conn) -> Vec<String> {
+    c.meta.advanced.pg_settings.iter().map(|(n, _)| n.trim().to_string()).collect()
+}
+
 /// The SQL dialect of a connection, from its engine while it has not connected yet; None on MongoDB.
 fn dialect_of(c: &Conn) -> Option<Dialect> {
     match (&c.sql, c.meta.engine) {
@@ -327,7 +332,8 @@ impl Core {
         }
         let mongo = c.meta.engine == db::sql::Engine::Mongo;
         let dialect = dialect_of(c);
-        let live = LiveState { connected: c.status == Status::Ready, writable: c.writable, always_writable: self.prefs.always_writable, sql: dialect };
+        let pins = pinned(c);
+        let live = LiveState { connected: c.status == Status::Ready, writable: c.writable, always_writable: self.prefs.always_writable, sql: dialect, pinned: &pins };
         match for_mongo(call) {
             Some(true) if !mongo => return Err(("This tool works on MongoDB connections. Use select_rows, query_sql, explain_sql or run_shell on SQL connections.".into(), "wrong_engine")),
             Some(false) if mongo => return Err(("This tool works on SQL connections. Use find, aggregate or count on MongoDB.".into(), "wrong_engine")),
@@ -596,7 +602,7 @@ impl Core {
             let entry = json!({ "name": name, "db": if pg { sql.pg_database() } else { schema.clone() }, "tables": tables, "dialect": if pg { "postgres" } else { "mysql" } });
             let input = json!({ "mongo": [], "sql": [entry], "code": script, "packages": packages, "timeoutMs": timeout, "main": name });
             let relay = db::SqlRelay { db: sql, schema, read_only: !writable, conn_id: Default::default() };
-            return Ok(db::AgentShell { job: job(input, vec![(name, relay)]), redact: db::Redact::default(), sql: Some(policy::ShellSql::new(&p)) });
+            return Ok(db::AgentShell { job: job(input, vec![(name, relay)]), redact: db::Redact::default(), sql: Some(policy::ShellSql { pinned: pinned(c), ..policy::ShellSql::new(&p) }) });
         }
         let uri = stored_uri(conn).map_err(uri_err)?;
         let colls: Vec<String> = c.dbs.iter().find(|d| d.0 == space).and_then(|d| d.1.clone()).unwrap_or_default();

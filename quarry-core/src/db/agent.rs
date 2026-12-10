@@ -1160,7 +1160,7 @@ async fn agent_shell(s: &AgentShell, rules: &Rules, l: &Limits) -> Res<Answer> {
     let (job, redact) = (&s.job, &s.redact);
     let max = l.bytes as usize;
     let nsr = rules.all();
-    let gate = s.sql.map(|sql| AgentGate { sql, nsr: rules.all() });
+    let gate = s.sql.clone().map(|sql| AgentGate { sql, nsr: rules.all() });
     let note = if gate.is_some() {
         "Quarry scrubbed each row by this connection's data rules before the script saw it, and checked the output with its value detectors. A value the script computes or renames can slip past the field rules, so treat it as best effort."
     } else {

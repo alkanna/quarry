@@ -144,6 +144,23 @@ fn every_setting_is_applied_on_a_direct_connection_and_behind_pgbouncer() {
 }
 
 #[test]
+fn a_custom_variable_reaches_quarrys_session_and_a_query_run() {
+    each(|var, uri, pooled| {
+        let adv = Advanced { pg_settings: vec![("myapp.scope".into(), "blue".into()), ("app.user".into(), "me".into())], ..Default::default() };
+        let (res, info) = test_answer(uri, &adv);
+        assert!(res.is_ok() && info.setting_errors.is_empty(), "{var}: {res:?} {:?}", info.setting_errors);
+        let l = open(uri, &adv, pooled);
+        let db = l.quarry_test();
+        assert_eq!(show(&l, &db, "myapp.scope"), "blue", "{var}");
+        assert_eq!(show(&l, &db, "app.user"), "me", "{var}");
+        // What a row security policy reads with current_setting.
+        let sets = go(&l, &db, "public", "SELECT current_setting('myapp.scope', true) AS t", true);
+        assert!(sets[0].error.is_none(), "{var}: {:?}", sets[0].error);
+        assert_eq!(val(&sets[0], "t"), "blue", "{var}");
+    });
+}
+
+#[test]
 fn a_default_connection_sends_nothing() {
     each(|var, uri, pooled| {
         let l = open(uri, &Advanced::default(), pooled);

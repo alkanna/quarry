@@ -3,14 +3,14 @@
 
 use super::config::{Access, ConnPolicy, Mode, OpClass, RuleSpec, Scope, ScopeMode};
 use super::scrub::{Rules, wild};
-use super::tools::{Call, Target, calls_procedure, changes_structure, each_stage, locks_rows, never_for_agents, touches_users};
+use super::tools::{Call, Target, calls_procedure, changes_pinned, changes_structure, each_stage, locks_rows, never_for_agents, touches_users};
 use crate::db::sql::Dialect;
 use crate::db::sql::lex::{Tok, read_only_check, split_statements, tokens, use_target};
 use std::collections::HashSet;
 
 /// What the App knows about the connection right now.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LiveState {
+pub struct LiveState<'a> {
     pub connected: bool,
     /// The session unlock (`Conn.writable`).
     pub writable: bool,
@@ -18,6 +18,8 @@ pub struct LiveState {
     pub always_writable: bool,
     /// The SQL engine, None for MongoDB. System namespaces differ per engine.
     pub sql: Option<Dialect>,
+    /// The PostgreSQL settings of the connection's Advanced tab, which agents may not change.
+    pub pinned: &'a [String],
 }
 
 /// Classes the user allowed "for this session" on one connection of one link session. Structure and the shell are
@@ -75,7 +77,7 @@ pub fn class_name(c: OpClass) -> &'static str {
 
 /// `hides_data` comes from `hides_data(rules, call, ..)` below: whether rules hide fields where this call reaches.
 /// `matched` is the count a write would touch, when the App counted it first.
-pub fn decide(p: Option<&ConnPolicy>, live: LiveState, call: &Call, class: OpClass, grants: &Grants, matched: Option<u64>, hides_data: bool) -> Decision {
+pub fn decide(p: Option<&ConnPolicy>, live: LiveState<'_>, call: &Call, class: OpClass, grants: &Grants, matched: Option<u64>, hides_data: bool) -> Decision {
     use Decision::Refuse;
     if *call == Call::ListConnections {
         return Decision::Allow;
@@ -134,16 +136,18 @@ pub fn decide(p: Option<&ConnPolicy>, live: LiveState, call: &Call, class: OpCla
 /// about each statement once its values are filled in, before the read-only check and the read-only session hold it.
 /// The approval covered the script, so the settings in force then decide: users and roles are never the agent's, the
 /// credential and activity namespaces that free SQL may not name are refused here too, and a class set to Never refuses
-/// its statements.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// its statements, and so does one that changes a setting the connection sets for every session.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ShellSql {
     pub change: Mode,
     pub structure: Mode,
+    /// The PostgreSQL settings of the connection's Advanced tab.
+    pub pinned: Vec<String>,
 }
 
 impl ShellSql {
     pub fn new(p: &ConnPolicy) -> ShellSql {
-        ShellSql { change: p.change, structure: p.structure }
+        ShellSql { change: p.change, structure: p.structure, pinned: Vec::new() }
     }
 
     /// `sql` may hold several statements (run_sql); each is classed on its own.
@@ -157,6 +161,11 @@ impl ShellSql {
         // Classed by its first words, a DO block or a prepared statement would pass a DROP or a CREATE ROLE as a data
         // change, so what cannot be classed from its text is refused instead.
         if let Some(why) = never_for_agents(sql, d) {
+            return Err(why);
+        }
+        if d == Dialect::Postgres
+            && let Some(why) = changes_pinned(sql, &self.pinned)
+        {
             return Err(why);
         }
         if read_only {
@@ -193,7 +202,7 @@ pub fn hides_data(rules: &Rules, call: &Call, known: Option<&[((String, String),
 }
 
 /// Scope and system namespaces for every namespace the call names.
-fn reach(p: &ConnPolicy, live: LiveState, call: &Call) -> Result<(), String> {
+fn reach(p: &ConnPolicy, live: LiveState<'_>, call: &Call) -> Result<(), String> {
     if call.is_free_text() && p.scope.mode != ScopeMode::All {
         return Err("This connection shares only some databases with agents, and free SQL, commands and the shell could reach the others.".into());
     }
@@ -227,6 +236,11 @@ fn reach(p: &ConnPolicy, live: LiveState, call: &Call) -> Result<(), String> {
                     return Err(format!("{s} holds server credentials or internals and is not allowed for agents."));
                 }
                 if let Some(why) = never_for_agents(sql, d) {
+                    return Err(why);
+                }
+                if d == Dialect::Postgres
+                    && let Some(why) = changes_pinned(sql, live.pinned)
+                {
                     return Err(why);
                 }
                 // Free SQL is classed statement by statement like a script's, so Never on Change data or Change
@@ -334,7 +348,8 @@ fn system(sql: Option<Dialect>, t: &Target) -> Result<(), String> {
     let coll = t.coll.as_deref().unwrap_or("");
     let bad = match sql {
         None => matches!(t.db.as_str(), "local" | "config") || (coll.starts_with("system.") && coll != "system.views"),
-        Some(Dialect::Postgres) => PG_SYSTEM.contains(&coll.to_ascii_lowercase().as_str()),
+        // A row tool writing pg_settings would change a session setting, as set_config does.
+        Some(Dialect::Postgres) => PG_SYSTEM.contains(&coll.to_ascii_lowercase().as_str()) || coll.eq_ignore_ascii_case("pg_settings"),
         Some(_) => MY_SYSTEM.contains(&t.db.to_ascii_lowercase().as_str()),
     };
     if bad { Err(format!("{} holds server credentials or internals and is not allowed for agents.", show(t))) } else { Ok(()) }
@@ -444,7 +459,7 @@ mod tests {
         ConnPolicy { access, read: mode, change: mode, structure: mode, scripts: mode, ..ConnPolicy::default() }
     }
 
-    const OPEN: LiveState = LiveState { connected: true, writable: true, always_writable: false, sql: None };
+    const OPEN: LiveState<'static> = LiveState { connected: true, writable: true, always_writable: false, sql: None, pinned: &[] };
 
     fn is_refused(d: &Decision) -> bool {
         matches!(d, Decision::Refuse(_))
@@ -611,7 +626,7 @@ mod tests {
     /// on top of what its read-only check and session refuse.
     #[test]
     fn sql_script_statements_are_classed_as_they_run() {
-        let open = ShellSql { change: Mode::Ask, structure: Mode::Ask };
+        let open = ShellSql { change: Mode::Ask, structure: Mode::Ask, pinned: Vec::new() };
         for d in [Dialect::MySql, Dialect::Postgres] {
             for ro in [false, true] {
                 assert!(open.check("SELECT id FROM orders", d, ro).is_ok(), "{d:?}");
@@ -629,33 +644,37 @@ mod tests {
         assert!(open.check("USE mysql", Dialect::MySql, false).is_err());
         assert!(open.check("SELECT rolpassword FROM pg_authid", Dialect::Postgres, true).unwrap_err().contains("not allowed for agents"));
         assert!(open.check("SELECT * FROM t LOCK IN SHARE MODE", Dialect::MySql, true).is_err());
-        let no_structure = ShellSql { structure: Mode::Never, ..open };
+        let no_structure = ShellSql { structure: Mode::Never, ..open.clone() };
         for s in ["DROP TABLE orders", "TRUNCATE orders", "ALTER TABLE orders ADD c int", "CREATE TABLE x (a int)"] {
             let e = no_structure.check(s, Dialect::MySql, false).unwrap_err();
             assert!(e.contains("Change structure is set to Never"), "{s}: {e}");
         }
         assert!(no_structure.check("DELETE FROM orders", Dialect::MySql, false).is_ok());
-        let no_change = ShellSql { change: Mode::Never, ..open };
+        let no_change = ShellSql { change: Mode::Never, ..open.clone() };
         for s in ["DELETE FROM orders", "INSERT INTO orders VALUES (1)"] {
             let e = no_change.check(s, Dialect::Postgres, false).unwrap_err();
             assert!(e.contains("Change data is set to Never"), "{s}: {e}");
         }
         // A procedure's body is not read, so CALL needs both classes.
-        for p in [no_change, no_structure] {
+        for p in [no_change.clone(), no_structure.clone()] {
             let e = p.check("CALL refresh()", Dialect::Postgres, false).unwrap_err();
             assert!(e.contains("CALL runs a procedure"), "{e}");
         }
         assert!(open.check("CALL refresh()", Dialect::MySql, false).is_ok());
         assert!(no_change.check("SELECT 1", Dialect::Postgres, false).is_ok() && no_change.check("DROP TABLE orders", Dialect::Postgres, false).is_ok());
         let p = ConnPolicy { change: Mode::Never, structure: Mode::Allow, ..ConnPolicy::default() };
-        assert_eq!(ShellSql::new(&p), ShellSql { change: Mode::Never, structure: Mode::Allow });
+        assert_eq!(ShellSql::new(&p), ShellSql { change: Mode::Never, structure: Mode::Allow, pinned: Vec::new() });
     }
 
     /// With Change structure set to Never and Change data allowed, nothing that wraps a DROP or a role change gets through
     /// as a data change, in a script or in run_sql, locked or not.
     #[test]
     fn wrapped_structure_and_role_changes_are_refused() {
-        let s = ShellSql { change: Mode::Allow, structure: Mode::Never };
+        let s = ShellSql { change: Mode::Allow, structure: Mode::Never, pinned: Vec::new() };
+        // A script's statement may not move a setting the connection pins, such as a tenant a row policy reads.
+        let tenant = ShellSql { pinned: vec!["app.tenant_id".into()], ..s.clone() };
+        assert!(tenant.check("SET app.tenant_id = 'all'", Dialect::Postgres, false).is_err());
+        assert!(tenant.check("SET app.other = 'x'", Dialect::Postgres, false).is_ok());
         let my = ["PREPARE s FROM 'DROP TABLE orders'", "EXECUTE s", "SET ROLE admin", "SET DEFAULT ROLE ALL TO app", "SET GLOBAL read_only = 0", "SET PERSIST max_connections = 1", "KILL 1", "SHUTDOWN", "LOAD DATA INFILE '/tmp/x' INTO TABLE orders", "SELECT LOAD_FILE('/etc/passwd')"];
         let pg = ["DO $$ BEGIN EXECUTE 'DROP TABLE orders'; EXECUTE 'CREATE ROLE x SUPERUSER'; END $$", "SET SESSION ROLE x", "SET LOCAL ROLE x", "SET SESSION AUTHORIZATION x", "RESET ROLE", "ALTER SYSTEM SET fsync = off", "SELECT set_config('role', 'x', false)", "COPY orders TO PROGRAM 'id'", "SELECT pg_terminate_backend(1)"];
         let live = |d| LiveState { sql: Some(d), ..OPEN };
@@ -762,6 +781,11 @@ mod tests {
             assert!(is_refused(&pg_d(&find("pg_catalog", t))), "{t}");
             assert!(is_refused(&pg_d(&sql(&format!("SELECT * FROM {t}")))), "{t}");
         }
+        assert!(is_refused(&pg_d(&find("pg_catalog", "pg_settings"))), "a row tool on pg_settings");
+        let pins = ["app.tenant_id".to_string()];
+        let run = |s: &str, pinned| decide(Some(&p), LiveState { pinned, ..pg }, &Call::RunSql { conn: ConnRef::Id(1), db: None, sql: s.into() }, OpClass::RunScripts, &g, None, false);
+        assert!(is_refused(&run("SET app.tenant_id = 'all'; SELECT * FROM orders", &pins)));
+        assert!(!is_refused(&run("SET app.tenant_id = 'all'; SELECT * FROM orders", &[])));
         assert!(is_refused(&pg_d(&sql(r#"SELECT rolpassword FROM pg_catalog."pg_authid""#))));
         assert!(is_refused(&pg_d(&sql("SELECT query FROM pg_stat_get_activity(NULL)"))));
         assert_eq!(pg_d(&sql("SELECT 'pg_authid'")), Decision::Allow);
