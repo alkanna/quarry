@@ -76,7 +76,7 @@ impl App {
             // Copied by `logic()`, which holds the egui context.
             UiFx::CopyText(text) => self.clip = Some(text),
             // Sent by `logic()`, which holds the egui context.
-            UiFx::Attention => self.attention = true,
+            UiFx::Attention(id) => self.attention.push(id),
             UiFx::UpdPopup => self.ui.upd_popup = true,
             UiFx::WidthsStale => self.ui.width_cache.clear(),
             // A debounce waiting out its pause; the drawing code that asked reads it back with `take_repaint`.

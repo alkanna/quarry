@@ -458,7 +458,7 @@ impl Core {
         self.worker.agent_after(self.agents.exec.ask_wait, db::AgentEvent::Expired { activity: id });
         // A minimised or hidden Quarry would otherwise let the approval time out unseen.
         if !self.agents.ui.focused {
-            self.ui_fx.push(UiFx::Attention);
+            self.ui_fx.push(UiFx::Attention(id));
         }
     }
 
