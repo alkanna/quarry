@@ -15,7 +15,12 @@ pub(crate) enum Note {
 fn text(client: &str, tool: &str, conn: &str, ns: &str) -> (String, String) {
     let client = if client.is_empty() { "An agent" } else { client };
     let place = if ns.is_empty() { conn.to_string() } else { format!("{conn}, {ns}") };
-    (format!("{client} wants to {}", approval::verb(tool)), format!("On {place}. Open Quarry to review it."))
+    (format!("{client} wants to {}", approval::verb(tool)), format!("On {}. Open Quarry to review it.", markup_safe(&place)))
+}
+
+/// XDG servers may render body markup, and the namespace comes from the agent: it must not add a link or an image.
+fn markup_safe(s: &str) -> String {
+    if cfg!(all(unix, not(target_os = "macos"))) { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;") } else { s.to_string() }
 }
 
 impl App {
@@ -37,6 +42,10 @@ impl App {
             // XDG servers report a click on the body only when the notification lists a "default" action.
             #[cfg(all(unix, not(target_os = "macos")))]
             n.action("default", "Open Quarry");
+            // A Short toast closes into Action Center after a few seconds, and that close is the only response
+            // notify-rust waits for. Critical makes it a Reminder that stays until the user acts.
+            #[cfg(windows)]
+            n.urgency(notify_rust::Urgency::Critical);
             let Ok(handle) = n.show() else { return };
             let _ = handle.wait_for_response(|r: &NotificationResponse| {
                 let note = match r {

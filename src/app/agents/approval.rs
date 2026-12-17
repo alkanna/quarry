@@ -57,7 +57,8 @@ impl App {
         let shown = match (ask.shown, self.ui.ask_shown) {
             // Only demos and tests set it, to picture or check Allow asleep or awake.
             (Some(at), _) => at,
-            (None, Some((id, at))) if id == ask.id => at,
+            // Restamped while Quarry has no focus, so Allow sleeps for a second after a notification brings it forward.
+            (None, Some((id, at))) if id == ask.id && ctx.input(|i| i.focused) => at,
             _ => self.ui.ask_shown.insert((ask.id, now)).1,
         };
         let total = self.core.agents.asks.len();

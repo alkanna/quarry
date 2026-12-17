@@ -146,6 +146,8 @@ pub struct App {
     in_fx: bool,
     /// Approvals queued while the window has no focus: the next `logic()` asks for the user's attention and notifies.
     attention: Vec<u64>,
+    /// A Critical attention request is running; it is reset once no approval waits.
+    bouncing: bool,
     /// Clicks on approval notifications, sent from their waiting threads.
     notes: (std::sync::mpsc::Sender<agents::Note>, std::sync::mpsc::Receiver<agents::Note>),
 }
@@ -183,6 +185,7 @@ impl App {
             repaint: None,
             in_fx: false,
             attention: Vec::new(),
+            bouncing: false,
             notes: channel(),
         }
     }
@@ -508,11 +511,17 @@ impl eframe::App for App {
         let asks = std::mem::take(&mut self.attention);
         if !asks.is_empty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Critical));
+            self.bouncing = true;
         }
         for id in asks {
             self.notify_ask(ctx, id);
         }
         self.take_notes(ctx);
+        // Focus ends the request by itself, but a Deny from the notification or an expiry leaves it bouncing.
+        if self.bouncing && self.core.agents.asks.is_empty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Reset));
+            self.bouncing = false;
+        }
         LIGHT_MODE.store(ctx.theme() == egui::Theme::Light, std::sync::atomic::Ordering::Relaxed);
         crate::ui::vim::set_on(ctx, self.core.prefs.vim);
         // macOS leaves an app started from a terminal or Finder behind the frontmost one; the first

@@ -102,7 +102,6 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>NSRequiresAquaSystemAppearance</key><false/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
-  <key>NSUserNotificationAlertStyle</key><string>alert</string>
 </dict>
 </plist>
 EOF
