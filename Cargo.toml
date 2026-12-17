@@ -68,6 +68,8 @@ zeroize = "1"
 md5 = "0.8"
 # Already in the build through other crates; scrub rules for AI agents, linear time with size limits.
 regex = "1"
+# The system notification of an agent approval that waits while Quarry has no focus, with a Deny button.
+notify-rust = "4.19"
 
 # Already in the build through other crates; read the app's own memory and CPU time for the status bar.
 [target.'cfg(unix)'.dependencies]

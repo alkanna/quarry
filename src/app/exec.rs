@@ -76,7 +76,9 @@ impl App {
             // Copied by `logic()`, which holds the egui context.
             UiFx::CopyText(text) => self.clip = Some(text),
             // Sent by `logic()`, which holds the egui context.
-            UiFx::Attention => self.attention = true,
+            // The demo and screenshots never bounce the real dock or post a notification.
+            UiFx::Attention(id) if !self.core.demo => self.attention.push(id),
+            UiFx::Attention(_) => {}
             UiFx::UpdPopup => self.ui.upd_popup = true,
             UiFx::WidthsStale => self.ui.width_cache.clear(),
             // A debounce waiting out its pause; the drawing code that asked reads it back with `take_repaint`.

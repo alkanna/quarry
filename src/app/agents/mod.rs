@@ -11,8 +11,10 @@ mod activity;
 mod approval;
 mod conn_sheet;
 mod demo;
+mod notify;
 mod rules;
 mod settings;
+pub(super) use notify::Note;
 pub(super) use rules::RulesWin;
 #[cfg(test)]
 pub(super) use rules::tester_lines;

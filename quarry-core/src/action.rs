@@ -184,8 +184,8 @@ pub enum UiFx {
     IfFree(Dialog),
     /// Puts this text on the clipboard.
     CopyText(String),
-    /// An approval is waiting while the window has no focus: ask the system for the user's attention.
-    Attention,
+    /// Approval `id` is waiting while the window has no focus: ask the system for the user's attention and post a notification.
+    Attention(u64),
     /// Opens the update popover on the next frame, after a check started from the menu or the palette.
     UpdPopup,
     /// Draw again after this many seconds, for a debounce that is waiting out a pause.
