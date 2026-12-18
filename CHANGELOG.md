@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.64.0](https://github.com/alkanna/quarry/compare/v0.63.0...v0.64.0) (2026-12-17)
+
+
+### Features
+
+* system notification and dock bounce for agent approvals waiting in the background ([#330](https://github.com/alkanna/quarry/issues/330)) ([5707fb7](https://github.com/alkanna/quarry/commit/5707fb795418d89d5d0add7181e36eaeb71c328f))
+
 ## [0.63.0](https://github.com/alkanna/quarry/compare/v0.62.1...v0.63.0) (2026-12-10)
 
 
